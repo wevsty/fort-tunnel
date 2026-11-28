@@ -30,21 +30,30 @@ var (
 	debug      bool
 )
 
-// rootCmd 是所有子命令的根命令。
+// rootCmd 是程序入口，运行模式由配置文件中的 listen.mode 决定。
 var rootCmd = &cobra.Command{
 	Use:   "fort-tunnel",
 	Short: "Provide a secure tunnel for applications",
 	Long: `This program is used to create a secure network channel,
 providing encryption or additional authentication.
 
-For example:
+The role is determined by listen.mode in the configuration file.
 
-fort-tunnel server --config "/etc/fort-tunnel/server.yaml"
-fort-tunnel client -c "/etc/fort-tunnel/client.yaml"
+Example:
+
+fort-tunnel --config "/etc/fort-tunnel/config.yaml"
 fort-tunnel --version
 `,
+	Args:          cobra.NoArgs,
 	SilenceUsage:  true,
 	SilenceErrors: true,
+	RunE: func(cmd *cobra.Command, args []string) error {
+		// 没有配置文件时展示帮助，保持与历史行为一致。
+		if configPath == "" {
+			return cmd.Help()
+		}
+		return run(cmd.Context())
+	},
 }
 
 // Execute 执行根命令并处理返回错误。
@@ -66,7 +75,7 @@ func init() {
 	rootCmd.PersistentFlags().BoolVarP(&debug, "debug", "d", false, "force debug log level")
 }
 
-func run(ctx context.Context, mode config.Mode) error {
+func run(ctx context.Context) error {
 	if configPath == "" {
 		return fmt.Errorf("--config is required")
 	}
@@ -75,9 +84,10 @@ func run(ctx context.Context, mode config.Mode) error {
 	if err != nil {
 		return err
 	}
-	if err := cfg.Validate(mode); err != nil {
+	if err := cfg.Validate(); err != nil {
 		return err
 	}
+	mode := cfg.Mode
 
 	logger, err := logging.New(cfg.Log.Level, cfg.Log.Format, debug)
 	if err != nil {

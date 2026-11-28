@@ -40,14 +40,52 @@ func TestRootHelpExposesExpectedOptions(t *testing.T) {
 	}
 
 	help := output.String()
-	for _, want := range []string{"--config", "--debug", "--help", "--version", "server", "client"} {
+	for _, want := range []string{"--config", "--debug", "--help", "--version"} {
 		if !strings.Contains(help, want) {
 			t.Fatalf("help output missing %q:\n%s", want, help)
 		}
 	}
-	for _, unwanted := range []string{"--listen", "--connect", "--protocol", "--hash-algorithm", "--log-level", "completion"} {
+	for _, unwanted := range []string{"--listen", "--connect", "--protocol", "--hash-algorithm", "--log-level", "completion", "server", "client"} {
 		if strings.Contains(help, unwanted) {
-			t.Fatalf("help output contains unexpected flag %q:\n%s", unwanted, help)
+			t.Fatalf("help output contains unexpected token %q:\n%s", unwanted, help)
+		}
+	}
+}
+
+// TestRootWithoutConfigShowsHelp 检查未提供配置文件时展示帮助。
+func TestRootWithoutConfigShowsHelp(t *testing.T) {
+	resetRootInfoFlags()
+
+	previous := configPath
+	configPath = ""
+	defer func() {
+		configPath = previous
+	}()
+
+	var output bytes.Buffer
+	rootCmd.SetArgs([]string{})
+	rootCmd.SetOut(&output)
+	rootCmd.SetErr(&output)
+
+	if err := rootCmd.Execute(); err != nil {
+		t.Fatalf("Execute returned error: %v", err)
+	}
+	if !strings.Contains(output.String(), "Usage:") {
+		t.Fatalf("expected help output, got:\n%s", output.String())
+	}
+}
+
+// TestLegacySubcommandsRejected 检查旧的 server/client 子命令已不再接受。
+func TestLegacySubcommandsRejected(t *testing.T) {
+	resetRootInfoFlags()
+
+	for _, name := range []string{"server", "client"} {
+		var output bytes.Buffer
+		rootCmd.SetArgs([]string{name})
+		rootCmd.SetOut(&output)
+		rootCmd.SetErr(&output)
+		if err := rootCmd.Execute(); err == nil {
+			t.Fatalf("expected legacy subcommand %q to be rejected", name)
 		}
 	}
 }
@@ -69,7 +107,7 @@ func TestVersionFlag(t *testing.T) {
 	}
 }
 
-// TestRunRequiresConfig 检查 server/client 未提供 --config 时明确报错。
+// TestRunRequiresConfig 检查未提供 --config 时明确报错。
 func TestRunRequiresConfig(t *testing.T) {
 	previous := configPath
 	configPath = ""
@@ -77,7 +115,7 @@ func TestRunRequiresConfig(t *testing.T) {
 		configPath = previous
 	}()
 
-	if err := run(context.Background(), config.ModeServer); err == nil {
+	if err := run(context.Background()); err == nil {
 		t.Fatal("expected missing config error")
 	}
 }
@@ -104,7 +142,7 @@ listen:
 		configPath = previous
 	}()
 
-	if err := run(context.Background(), config.ModeClient); err == nil {
+	if err := run(context.Background()); err == nil {
 		t.Fatal("expected missing CA file error")
 	}
 }

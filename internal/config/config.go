@@ -428,13 +428,13 @@ func ParseHashAlgorithm(value string) (HashAlgorithm, error) {
 	}
 }
 
-// Validate 根据子命令模式校验配置。
-func (c *Config) Validate(mode Mode) error {
+// Validate 校验配置并按 listen.mode 确定运行模式。
+func (c *Config) Validate() error {
 	if c == nil {
 		return fmt.Errorf("config is nil")
 	}
-	if c.Mode != "" && c.Mode != mode {
-		return fmt.Errorf("config mode %q does not match command %q", c.Mode, mode)
+	if c.Mode == "" {
+		return fmt.Errorf("listen.mode is required")
 	}
 	if err := validateAddress("listen", c.Tunnel.Listen); err != nil {
 		return err
@@ -443,7 +443,7 @@ func (c *Config) Validate(mode Mode) error {
 		return err
 	}
 
-	switch mode {
+	switch c.Mode {
 	case ModeServer:
 		switch c.Tunnel.Protocol {
 		case ProtocolTCP, ProtocolASP, ProtocolASPTLS, ProtocolTLS:
@@ -487,7 +487,7 @@ func (c *Config) Validate(mode Mode) error {
 			}
 		}
 	default:
-		return fmt.Errorf("invalid mode %q", mode)
+		return fmt.Errorf("invalid mode %q", c.Mode)
 	}
 
 	switch c.Tunnel.HashAlgorithm {
@@ -507,7 +507,7 @@ func (c *Config) Validate(mode Mode) error {
 	if c.Tunnel.IdleTimeout < 0 {
 		return fmt.Errorf("idle_timeout must not be negative")
 	}
-	if mode == ModeServer {
+	if c.Mode == ModeServer {
 		if c.accessErr != nil {
 			return c.accessErr
 		}

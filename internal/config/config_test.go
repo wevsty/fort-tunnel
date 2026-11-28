@@ -19,6 +19,7 @@ func writeConfig(t *testing.T, content string) string {
 
 const minimalServerConfig = `
 listen:
+  mode: server
   listen: "127.0.0.1:2200"
   connect: "127.0.0.1:22"
   protocol: "asp"
@@ -67,7 +68,7 @@ log:
 	if err != nil {
 		t.Fatalf("Load returned error: %v", err)
 	}
-	if err := cfg.Validate(ModeServer); err != nil {
+	if err := cfg.Validate(); err != nil {
 		t.Fatalf("Validate returned error: %v", err)
 	}
 }
@@ -116,7 +117,7 @@ log:
 	if cfg.Log.Level != "debug" || cfg.Log.Format != "json" {
 		t.Fatalf("unexpected log config: %#v", cfg.Log)
 	}
-	if err := cfg.Validate(ModeServer); err != nil {
+	if err := cfg.Validate(); err != nil {
 		t.Fatalf("Validate returned error: %v", err)
 	}
 }
@@ -126,47 +127,39 @@ func TestInvalidValuesRejected(t *testing.T) {
 	cases := []struct {
 		name    string
 		content string
-		mode    Mode
 		loadErr bool
 	}{
 		{
 			name:    "invalid protocol",
 			content: strings.ReplaceAll(minimalServerConfig, `"asp"`, `"bogus"`),
-			mode:    ModeServer,
 			loadErr: true,
 		},
 		{
 			name:    "invalid listen address",
 			content: strings.ReplaceAll(minimalServerConfig, `"127.0.0.1:2200"`, `"127.0.0.1"`),
-			mode:    ModeServer,
 		},
 		{
 			name:    "zero accept_time",
 			content: strings.ReplaceAll(minimalServerConfig, `protocol: "asp"`, `protocol: "asp"\n  accept_time: 0`),
-			mode:    ModeServer,
 			loadErr: true,
 		},
 		{
 			name:    "zero auth_timeout",
 			content: strings.ReplaceAll(minimalServerConfig, `protocol: "asp"`, `protocol: "asp"\n  auth_timeout: "0s"`),
-			mode:    ModeServer,
 			loadErr: true,
 		},
 		{
 			name:    "negative idle_timeout",
 			content: strings.ReplaceAll(minimalServerConfig, `protocol: "asp"`, `protocol: "asp"\n  idle_timeout: "-1s"`),
-			mode:    ModeServer,
 			loadErr: true,
 		},
 		{
 			name:    "invalid log level",
 			content: minimalServerConfig + "\nlog:\n  level: \"verbose\"\n",
-			mode:    ModeServer,
 		},
 		{
 			name:    "invalid log format",
 			content: minimalServerConfig + "\nlog:\n  format: \"xml\"\n",
-			mode:    ModeServer,
 		},
 	}
 
@@ -182,18 +175,17 @@ func TestInvalidValuesRejected(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Load returned error: %v", err)
 			}
-			if err := cfg.Validate(tc.mode); err == nil {
+			if err := cfg.Validate(); err == nil {
 				t.Fatal("expected Validate error")
 			}
 		})
 	}
 }
 
-// TestModeMismatch 检查配置 mode 与子命令不一致时拒绝启动。
-func TestModeMismatch(t *testing.T) {
+// TestModeRequired 检查缺少 listen.mode 时拒绝启动。
+func TestModeRequired(t *testing.T) {
 	content := `
 listen:
-  mode: client
   listen: "127.0.0.1:2200"
   connect: "127.0.0.1:22"
   protocol: "asp"
@@ -204,8 +196,8 @@ listen:
 	if err != nil {
 		t.Fatalf("Load returned error: %v", err)
 	}
-	if err := cfg.Validate(ModeServer); err == nil {
-		t.Fatal("expected mode mismatch error")
+	if err := cfg.Validate(); err == nil {
+		t.Fatal("expected missing mode error")
 	}
 }
 
@@ -213,6 +205,7 @@ listen:
 func TestClientUserCount(t *testing.T) {
 	base := `
 listen:
+  mode: client
   listen: "127.0.0.1:2222"
   connect: "server.example.com:2200"
   protocol: "asp"
@@ -221,7 +214,7 @@ listen:
 	if err != nil {
 		t.Fatalf("Load returned error: %v", err)
 	}
-	if err := cfg.Validate(ModeClient); err == nil {
+	if err := cfg.Validate(); err == nil {
 		t.Fatal("expected exactly-one-user error")
 	}
 
@@ -233,7 +226,7 @@ listen:
 	if err != nil {
 		t.Fatalf("Load returned error: %v", err)
 	}
-	if err := cfg.Validate(ModeClient); err == nil {
+	if err := cfg.Validate(); err == nil {
 		t.Fatal("expected exactly-one-user error")
 	}
 
@@ -244,7 +237,7 @@ listen:
 	if err != nil {
 		t.Fatalf("Load returned error: %v", err)
 	}
-	if err := cfg.Validate(ModeClient); err != nil {
+	if err := cfg.Validate(); err != nil {
 		t.Fatalf("Validate returned error: %v", err)
 	}
 }
@@ -253,6 +246,7 @@ listen:
 func TestServerUserAndTLSRequirements(t *testing.T) {
 	asptlsWithoutUsers := `
 listen:
+  mode: server
   listen: "127.0.0.1:2200"
   connect: "127.0.0.1:22"
   protocol: "asptls"
@@ -261,12 +255,13 @@ listen:
 	if err != nil {
 		t.Fatalf("Load returned error: %v", err)
 	}
-	if err := cfg.Validate(ModeServer); err == nil {
+	if err := cfg.Validate(); err == nil {
 		t.Fatal("expected missing users error")
 	}
 
 	tlsWithoutCert := `
 listen:
+  mode: server
   listen: "127.0.0.1:2200"
   connect: "127.0.0.1:22"
   protocol: "tls"
@@ -275,7 +270,7 @@ listen:
 	if err != nil {
 		t.Fatalf("Load returned error: %v", err)
 	}
-	if err := cfg.Validate(ModeServer); err == nil {
+	if err := cfg.Validate(); err == nil {
 		t.Fatal("expected missing certificate error")
 	}
 
@@ -287,12 +282,13 @@ listen:
 	if err != nil {
 		t.Fatalf("Load returned error: %v", err)
 	}
-	if err := cfg.Validate(ModeServer); err != nil {
+	if err := cfg.Validate(); err != nil {
 		t.Fatalf("Validate returned error: %v", err)
 	}
 
 	clientTLS := `
 listen:
+  mode: client
   listen: "127.0.0.1:2222"
   connect: "server.example.com:2200"
   protocol: "tls"
@@ -301,7 +297,7 @@ listen:
 	if err != nil {
 		t.Fatalf("Load returned error: %v", err)
 	}
-	if err := cfg.Validate(ModeClient); err != nil {
+	if err := cfg.Validate(); err != nil {
 		t.Fatalf("client tls should be accepted: %v", err)
 	}
 }
@@ -312,6 +308,7 @@ func TestTLSRelativePaths(t *testing.T) {
 	configPath := filepath.Join(dir, "config.yaml")
 	content := `
 listen:
+  mode: server
   listen: "127.0.0.1:2200"
   connect: "127.0.0.1:22"
   protocol: "tls"
@@ -333,7 +330,7 @@ listen:
 	if cfg.Tunnel.TLS.KeyFile != filepath.Join(dir, "certs", "server.key") {
 		t.Fatalf("unexpected key path: %q", cfg.Tunnel.TLS.KeyFile)
 	}
-	if err := cfg.Validate(ModeServer); err != nil {
+	if err := cfg.Validate(); err != nil {
 		t.Fatalf("Validate returned error: %v", err)
 	}
 }
@@ -401,6 +398,7 @@ listen:
 func TestIPv6Addresses(t *testing.T) {
 	content := `
 listen:
+  mode: server
   listen: "[::]:2200"
   connect: "[::1]:22"
   protocol: "tcp"
@@ -415,7 +413,7 @@ listen:
 	if cfg.Tunnel.Connect != "[::1]:22" {
 		t.Fatalf("unexpected connect address: %q", cfg.Tunnel.Connect)
 	}
-	if err := cfg.Validate(ModeServer); err != nil {
+	if err := cfg.Validate(); err != nil {
 		t.Fatalf("Validate returned error: %v", err)
 	}
 
@@ -424,7 +422,7 @@ listen:
 	if err != nil {
 		t.Fatalf("Load returned error: %v", err)
 	}
-	if err := invalidCfg.Validate(ModeServer); err == nil {
+	if err := invalidCfg.Validate(); err == nil {
 		t.Fatal("expected invalid IPv6 address error")
 	}
 }
@@ -449,6 +447,7 @@ func TestSHA3Algorithms(t *testing.T) {
 		t.Run(algorithm, func(t *testing.T) {
 			content := `
 listen:
+  mode: server
   listen: "127.0.0.1:2200"
   connect: "127.0.0.1:22"
   protocol: "asp"
@@ -463,7 +462,7 @@ listen:
 			if string(cfg.Tunnel.HashAlgorithm) != algorithm {
 				t.Fatalf("hash_algorithm = %q, want %q", cfg.Tunnel.HashAlgorithm, algorithm)
 			}
-			if err := cfg.Validate(ModeServer); err != nil {
+			if err := cfg.Validate(); err != nil {
 				t.Fatalf("Validate returned error: %v", err)
 			}
 		})
@@ -476,6 +475,7 @@ func TestBLAKE2bAlgorithms(t *testing.T) {
 		t.Run(algorithm, func(t *testing.T) {
 			content := `
 listen:
+  mode: server
   listen: "127.0.0.1:2200"
   connect: "127.0.0.1:22"
   protocol: "asp"
@@ -490,7 +490,7 @@ listen:
 			if string(cfg.Tunnel.HashAlgorithm) != algorithm {
 				t.Fatalf("hash_algorithm = %q, want %q", cfg.Tunnel.HashAlgorithm, algorithm)
 			}
-			if err := cfg.Validate(ModeServer); err != nil {
+			if err := cfg.Validate(); err != nil {
 				t.Fatalf("Validate returned error: %v", err)
 			}
 		})
@@ -559,7 +559,7 @@ limit:
 	if err != nil {
 		t.Fatalf("Load returned error: %v", err)
 	}
-	if err := cfg.Validate(ModeServer); err != nil {
+	if err := cfg.Validate(); err != nil {
 		t.Fatalf("Validate returned error: %v", err)
 	}
 
@@ -628,7 +628,7 @@ limit:
 		if err != nil {
 			t.Fatalf("case %d Load returned error: %v", i, err)
 		}
-		if err := cfg.Validate(ModeClient); err != nil {
+		if err := cfg.Validate(); err != nil {
 			t.Fatalf("case %d Validate returned error: %v", i, err)
 		}
 	}
@@ -658,7 +658,7 @@ listen:
 	if err != nil {
 		t.Fatalf("Load returned error: %v", err)
 	}
-	if err := cfg.Validate(ModeClient); err != nil {
+	if err := cfg.Validate(); err != nil {
 		t.Fatalf("Validate returned error: %v", err)
 	}
 
@@ -695,7 +695,7 @@ listen:
 	if !cfg.Tunnel.TLS.SkipServerNameVerify {
 		t.Fatal("skip_server_name_verify should be true")
 	}
-	if err := cfg.Validate(ModeClient); err != nil {
+	if err := cfg.Validate(); err != nil {
 		t.Fatalf("Validate returned error: %v", err)
 	}
 
@@ -728,7 +728,7 @@ listen:
 		if err != nil {
 			t.Fatalf("case %d Load returned error: %v", i, err)
 		}
-		if err := cfg.Validate(ModeClient); err == nil {
+		if err := cfg.Validate(); err == nil {
 			t.Fatalf("case %d expected validation error", i)
 		}
 	}
@@ -827,7 +827,7 @@ func TestInvalidAccessLimitRejected(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Load returned error: %v", err)
 			}
-			if err := cfg.Validate(ModeServer); err == nil {
+			if err := cfg.Validate(); err == nil {
 				t.Fatal("expected Validate error")
 			}
 		})
