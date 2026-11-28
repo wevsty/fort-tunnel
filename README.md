@@ -7,7 +7,7 @@ fort-tunnel 是一个面向 SSH、RDP 等敏感端口的**安全访问代理**�
 客户端应用
    │
    ▼
-[fort-tunnel client] ── ASP / ASPTLS / TLS ──▶ [fort-tunnel server] ──▶ 真实服务
+[fort-tunnel client 模式] ── ASP / ASPTLS / TLS ──▶ [fort-tunnel server 模式] ──▶ 真实服务
 ```
 
 主要能力：
@@ -26,7 +26,7 @@ fort-tunnel 是一个面向 SSH、RDP 等敏感端口的**安全访问代理**�
 服务端监听公网或受限网络地址，完成认证/解密后把连接转发到真实后端：
 
 ```text
-公网客户端 → fort-tunnel server → 127.0.0.1:22
+公网客户端 → fort-tunnel（server 模式）→ 127.0.0.1:22
 ```
 
 ### 客户端
@@ -34,7 +34,7 @@ fort-tunnel 是一个面向 SSH、RDP 等敏感端口的**安全访问代理**�
 客户端在本地监听一个端口，把本地应用的连接通过 ASP/ASPTLS 送到服务端：
 
 ```text
-本地应用 → fort-tunnel client → fort-tunnel server → 真实服务
+本地应用 → fort-tunnel（client 模式）→ fort-tunnel（server 模式）→ 真实服务
 ```
 
 ## 协议
@@ -67,17 +67,14 @@ cp example/client.yaml /etc/fort-tunnel/client.yaml
 2. 替换两份配置中的 `REPLACE_WITH_HIGH_ENTROPY_PSK_AT_LEAST_32_BYTES`，并确保两端使用相同的
    `USER_NAME`、密钥和 `hash_algorithm`。
 
-3. 启动服务端：
+3. 启动服务端/客户端：
 
 ```bash
-fort-tunnel server --config "/etc/fort-tunnel/server.yaml"
+fort-tunnel --config "/etc/fort-tunnel/server.yaml"
+fort-tunnel --config "/etc/fort-tunnel/client.yaml"
 ```
 
-4. 启动客户端：
-
-```bash
-fort-tunnel client --config "/etc/fort-tunnel/client.yaml"
-```
+运行模式完全由配置文件中的 `listen.mode` 决定，`mode` 为必填项（`server` 或 `client`）。
 
 ## 配置
 
