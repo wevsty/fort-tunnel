@@ -1,0 +1,137 @@
+# fort-tunnel 服务端完整示例配置。
+# 复制本文件后按需修改；相对路径均按本配置文件所在目录解析。
+# 生产环境请替换示例用户密钥，并使用高熵随机 PSK。
+
+listen:
+  # 运行模式；必须与 server 子命令一致。可省略。
+  mode: "server"
+
+  # 监听地址。[::] 表示 IPv6 双栈，具体是否同时接受 IPv4 取决于系统配置。
+  listen: "[::]:2200"
+
+  # 认证/解密成功后转发到的真实后端服务地址。
+  connect: "127.0.0.1:22"
+
+  # 协议：
+  #   tcp   = 纯转发，无认证、无加密
+  #   asp   = 只提供认证，不提供加密
+  #   asptls = ASP 认证 + TLS 1.3（推荐）
+  #   tls   = 透明 TLS
+  protocol: "asp"
+
+  # 哈希算法，启动后不可更改：
+  #   auto = blake2b-256
+  #   blake2b-256 / blake2b-384 / blake2b-512 / sha256 / sha384 / sha512
+  #   sha3-256 / sha3-384 / sha3-512
+  # 客户端与服务端必须配置一致。
+  hash_algorithm: "auto"
+
+  # 允许的客户端时间戳误差，单位秒。
+  accept_time: 60
+
+  # 从连接建立到读满 ASP 认证帧/完成 TLS 握手的超时。
+  auth_timeout: "5s"
+
+  # 连接后端服务的超时。
+  dial_timeout: "10s"
+
+  # 双向转发空闲超时；0 表示禁用。
+  idle_timeout: "0s"
+
+  # 用户列表，格式为 USER_NAME:USER_INPUT_SECRET。
+  # 冒号后的内容按字面量作为预共享密钥，不解析 htpasswd 哈希前缀。
+  # 服务端使用 asp/asptls 时至少需要一个用户。
+  # 推荐使用 openssl 等工具生成高强度的PSK
+  # openssl rand -base64 32
+  users:
+    - "test01:REPLACE_WITH_HIGH_ENTROPY_PSK_AT_LEAST_32_BYTES"
+
+  # 可选用户文件，一行一个 USER_NAME:USER_INPUT_SECRET。
+  # 与上面的 users 合并；跨来源同名用户会拒绝启动。
+  # users_file: "/etc/fort-tunnel/allow_users.htpasswd"
+
+  # 透明 TLS 证书配置，仅 protocol: "tls" 时需要。
+  # 使用 tls 协议时 cert_file 与 key_file 都必须非空，否则拒绝启动。
+  tls:
+    cert_file: ""
+    key_file: ""
+    # 以下选项由客户端透明 TLS 使用，服务端忽略。
+    # ca_file: 客户端用于验证服务端证书的 CA/自签证书路径。
+    # server_name: 覆盖 SNI 与证书校验名称；为空时使用 connect 的主机名。
+    # insecure_skip_verify: 客户端跳过 PKI 校验；启动时会输出 WARN。
+    # cert_hash: 客户端固定服务端叶证书 SHA-256 指纹，支持冒号或 sha256: 前缀。
+    # 生成：openssl x509 -in server.crt -noout -fingerprint -sha256
+    # 取输出 "=" 后的值；不要对 PEM 文件执行 certutil -hashfile。
+    # 仅配置 cert_hash 时使用仅指纹校验；同时配置 ca_file 时追加指纹校验。
+    ca_file: ""
+    server_name: ""
+    insecure_skip_verify: false
+    cert_hash: ""
+
+access:
+  # 白名单，IP 或 CIDR 列表。命中后绕过黑名单与按 IP 的 limit，
+  # 但全局 max_connections / max_pending_auth 仍然生效。
+  # 示例：
+  #   whitelist:
+  #     - "192.0.2.0/24"
+  #     - "2001:db8::1"
+  whitelist: 
+    - "10.0.0.0/8"
+    - "172.16.0.0/12"
+    - "192.168.0.0/16"
+    - "127.0.0.0/8"
+
+  # 黑名单文件，一行一个 IP 或 CIDR；空字符串表示禁用。
+  # 启动时文件缺失/不可读/没有有效条目会拒绝启动。
+  blacklist_file: ""
+
+  # 黑名单重载间隔；0 表示只在启动时加载一次。
+  reload_interval: "1h"
+
+limit:
+  # 全局同时处于认证或转发状态的活动连接上限；0 表示禁用。
+  max_connections: 0
+
+  # 全局同时处于认证/TLS 握手中的连接上限；0 表示禁用，tcp 模式忽略。
+  max_pending_auth: 0
+
+  # 每个聚合 IP 键的并发连接上限；0 表示禁用。
+  max_connections_per_ip: 0
+
+  # 每个聚合 IP 键每秒允许的新建连接数；0 表示禁用。
+  max_new_connections_per_second: 0
+
+  # 新建连接令牌桶突发容量；0 表示自动取 max(1, rate)。
+  new_connection_burst: 0
+
+  dynamic_block:
+    # 失败窗口内允许的失败次数；达到该值触发动态拉黑；0 表示禁用。
+    max_failures: 0
+
+    # 失败计数滑动窗口。
+    window: "10m"
+
+    # 动态拉黑时长；启用动态拉黑时必须为正数。
+    duration: "0s"
+
+  # IPv4 限流键前缀长度，取值 1..32。
+  ipv4_prefix_len: 32
+
+  # IPv6 限流键前缀长度，取值 1..128。
+  ipv6_prefix_len: 128
+
+  # 状态表最多保存的聚合 IP 键数量，必须大于 0。
+  max_tracked_ips: 65536
+
+  # 空闲状态条目保留时长；0 表示禁用按空闲时间淘汰。
+  state_ttl: "1h"
+
+  # 状态表清理周期，必须大于 0。
+  cleanup_interval: "1m"
+
+log:
+  # 日志级别：debug、info、warn、error。
+  level: "info"
+
+  # 日志格式：text 或 json。fail2ban 兼容以 text 为准。
+  format: "text"

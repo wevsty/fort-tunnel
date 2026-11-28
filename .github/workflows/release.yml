@@ -1,0 +1,217 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+env:
+  GOFLAGS: -mod=readonly
+
+jobs:
+  test:
+    name: Test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Run tests
+        run: go test -race ./...
+
+      - name: Run vet
+        run: go vet ./...
+
+  build:
+    name: Build ${{ matrix.goos }}/${{ matrix.goarch }}
+    needs: test
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        goos:
+          - linux
+          - darwin
+          - windows
+        goarch:
+          - amd64
+          - arm64
+    env:
+      GOOS: ${{ matrix.goos }}
+      GOARCH: ${{ matrix.goarch }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Prepare build metadata
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          commit="${GITHUB_SHA:0:7}"
+          build_time="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          {
+            echo "VERSION=${version}"
+            echo "COMMIT=${commit}"
+            echo "BUILD_TIME=${build_time}"
+            echo "LDFLAGS=-X fort-tunnel/internal/version.Version=${version} -X fort-tunnel/internal/version.Commit=${commit} -X fort-tunnel/internal/version.BuildTime=${build_time}"
+          } >> "$GITHUB_ENV"
+
+      - name: Build
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          if [ "${GOOS}" = "windows" ]; then
+            binary="fort-tunnel.exe"
+          else
+            binary="fort-tunnel"
+          fi
+          CGO_ENABLED=0 GOOS="${GOOS}" GOARCH="${GOARCH}" \
+            go build -trimpath -buildvcs=false -ldflags "${LDFLAGS}" -o "dist/${binary}" .
+
+      - name: Package
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist stage
+          versioned="fort-tunnel_${VERSION}_${GOOS}_${GOARCH}"
+          stable="fort-tunnel_${GOOS}_${GOARCH}"
+          versioned_dir="stage/${versioned}"
+          stable_dir="stage/${stable}"
+          mkdir -p "${versioned_dir}" "${stable_dir}"
+
+          if [ "${GOOS}" = "windows" ]; then
+            binary="fort-tunnel.exe"
+            extension="zip"
+          else
+            binary="fort-tunnel"
+            extension="tar.gz"
+          fi
+
+          for directory in "${versioned_dir}" "${stable_dir}"; do
+            cp "dist/${binary}" "${directory}/"
+            cp README.md LICENSE "${directory}/"
+            cp -R example "${directory}/example"
+          done
+
+          if [ "${GOOS}" = "windows" ]; then
+            (cd stage && zip -qr "../dist/${versioned}.${extension}" "${versioned}")
+            (cd stage && zip -qr "../dist/${stable}.${extension}" "${stable}")
+          else
+            tar -C stage -czf "dist/${versioned}.${extension}" "${versioned}"
+            tar -C stage -czf "dist/${stable}.${extension}" "${stable}"
+          fi
+
+      - name: Upload package
+        uses: actions/upload-artifact@v4
+        with:
+          name: packages-${{ matrix.goos }}-${{ matrix.goarch }}
+          path: |
+            dist/*.tar.gz
+            dist/*.zip
+          if-no-files-found: error
+
+  release:
+    name: Publish release
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Download packages
+        uses: actions/download-artifact@v4
+        with:
+          pattern: packages-*
+          merge-multiple: true
+          path: dist
+
+      - name: Generate update metadata
+        shell: bash
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          VERSION="${TAG#v}"
+          python3 - "${VERSION}" "${TAG}" <<'PY'
+          import hashlib
+          import json
+          import pathlib
+          import sys
+
+          version = sys.argv[1]
+          tag = sys.argv[2]
+          dist = pathlib.Path("dist")
+
+          platforms = [
+              ("linux", "amd64"),
+              ("linux", "arm64"),
+              ("darwin", "amd64"),
+              ("darwin", "arm64"),
+              ("windows", "amd64"),
+              ("windows", "arm64"),
+          ]
+
+          assets = {}
+          for goos, goarch in platforms:
+              extension = "zip" if goos == "windows" else "tar.gz"
+              name = f"fort-tunnel_{goos}_{goarch}.{extension}"
+              path = dist / name
+              if not path.exists():
+                  raise SystemExit(f"missing stable asset: {path}")
+              assets[f"{goos}_{goarch}"] = {
+                  "name": name,
+                  "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+              }
+
+          latest = {"version": version, "tag": tag, "assets": assets}
+          (dist / "latest.json").write_text(
+              json.dumps(latest, indent=2, sort_keys=True) + "\n",
+              encoding="utf-8",
+          )
+
+          lines = []
+          for path in sorted(dist.glob("*.tar.gz")) + sorted(dist.glob("*.zip")):
+              digest = hashlib.sha256(path.read_bytes()).hexdigest()
+              lines.append(f"{digest}  {path.name}")
+          (dist / "checksums.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+          PY
+
+      - name: Publish GitHub release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          ls -l dist
+          if gh release view "${TAG}" --repo "${REPO}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" dist/* --clobber --repo "${REPO}"
+          else
+            args=()
+            case "${TAG}" in
+              *-*) args+=(--prerelease) ;;
+            esac
+            gh release create "${TAG}" dist/* \
+              --repo "${REPO}" \
+              --title "${TAG}" \
+              --generate-notes \
+              "${args[@]}"
+          fi

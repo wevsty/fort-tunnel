@@ -1,0 +1,75 @@
+# fort-tunnel 客户端完整示例配置。
+# 复制本文件后按需修改；相对路径均按本配置文件所在目录解析。
+# 客户端与 server 必须使用相同的用户密钥和哈希算法。
+
+listen:
+  # 运行模式；必须与 client 子命令一致。可省略。
+  mode: "client"
+
+  # 本地监听地址，供 ssh、curl、浏览器等客户端连接。
+  listen: "127.0.0.1:2222"
+
+  # 上游 fort-tunnel 服务端地址。
+  connect: "server.example.com:2200"
+
+  # 客户端支持的协议：
+  #   tcp   = 纯转发，无认证、无加密
+  #   asp   = 只提供认证，不提供加密
+  #   asptls = ASP 认证 + TLS 1.3（推荐）
+  #   tls   = 透明 TLS
+  protocol: "asp"
+
+  # 必须与服务端一致：
+  #   auto = blake2b-256
+  #   blake2b-256 / blake2b-384 / blake2b-512 / sha256 / sha384 / sha512
+  #   sha3-256 / sha3-384 / sha3-512
+  hash_algorithm: "auto"
+
+  # 客户端不参与时间戳窗口校验，该选项仅服务端使用；保留默认即可。
+  accept_time: 60
+
+  # 从连接建立到写完 ASP 认证帧/完成 TLS 握手的超时。
+  auth_timeout: "5s"
+
+  # 连接上游 fort-tunnel 服务端的超时。
+  dial_timeout: "10s"
+
+  # 双向转发空闲超时；0 表示禁用。
+  idle_timeout: "0s"
+
+  # 客户端使用 asp/asptls 时必须恰好包含一个用户。
+  # 冒号后的内容按字面量作为预共享密钥，不解析 htpasswd 哈希前缀。
+  users:
+    - "test01:REPLACE_WITH_HIGH_ENTROPY_PSK_AT_LEAST_32_BYTES"
+
+  # 可选用户文件，一行一个 USER_NAME:USER_INPUT_SECRET。
+  # 与上面的 users 合并；合并后必须恰好一个用户。
+  # users_file: "/etc/fort-tunnel/allow_users.htpasswd"
+
+  # 透明 TLS 客户端配置；protocol: "tls" 时生效。
+  # ca_file: 验证服务端证书的 CA 或自签证书路径；相对路径按配置文件目录解析。
+  # server_name: 覆盖 SNI 与证书校验名称；为空时使用 connect 的主机名。
+  # skip_server_name_verify: 保留 ca_file 链校验但跳过主机名校验；默认 false。
+  # 仅在自签证书缺少匹配 SAN 时使用；必须配置 ca_file 或 cert_hash。
+  # 不能与 insecure_skip_verify 同时开启；开启时启动输出 WARN。
+  # insecure_skip_verify: 跳过 PKI 校验；启动时输出 WARN。
+  # cert_hash: 固定服务端叶证书 SHA-256 指纹，支持冒号或 sha256: 前缀。
+  # 生成：openssl x509 -in server.crt -noout -fingerprint -sha256
+  # 取输出 "=" 后的值；不要对 PEM 文件执行 certutil -hashfile。
+  # 仅配置 cert_hash 时使用仅指纹校验；同时配置 ca_file 时追加指纹校验。
+  # 客户端不使用 cert_file / key_file。
+  # tls:
+  #   ca_file: "/etc/fort-tunnel/server-ca.pem"
+  #   server_name: "server.example.com"
+  #   skip_server_name_verify: false
+  #   insecure_skip_verify: false
+  #   cert_hash: ""
+
+# access 与 limit 仅服务端生效；客户端会忽略这些区块。
+
+log:
+  # 日志级别：debug、info、warn、error。
+  level: "info"
+
+  # 日志格式：text 或 json。
+  format: "text"
