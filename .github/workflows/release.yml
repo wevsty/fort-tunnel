@@ -89,7 +89,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p dist stage
+          mkdir -p dist/versioned dist/stable stage
           versioned="fort-tunnel_${VERSION}_${GOOS}_${GOARCH}"
           stable="fort-tunnel_${GOOS}_${GOARCH}"
           versioned_dir="stage/${versioned}"
@@ -111,20 +111,25 @@ jobs:
           done
 
           if [ "${GOOS}" = "windows" ]; then
-            (cd stage && zip -qr "../dist/${versioned}.${extension}" "${versioned}")
-            (cd stage && zip -qr "../dist/${stable}.${extension}" "${stable}")
+            (cd stage && zip -qr "../dist/versioned/${versioned}.${extension}" "${versioned}")
+            (cd stage && zip -qr "../dist/stable/${stable}.${extension}" "${stable}")
           else
-            tar -C stage -czf "dist/${versioned}.${extension}" "${versioned}"
-            tar -C stage -czf "dist/${stable}.${extension}" "${stable}"
+            tar -C stage -czf "dist/versioned/${versioned}.${extension}" "${versioned}"
+            tar -C stage -czf "dist/stable/${stable}.${extension}" "${stable}"
           fi
 
-      - name: Upload package
+      - name: Upload versioned package
         uses: actions/upload-artifact@v7
         with:
-          name: packages-${{ matrix.goos }}-${{ matrix.goarch }}
-          path: |
-            dist/*.tar.gz
-            dist/*.zip
+          name: versioned-${{ matrix.goos }}-${{ matrix.goarch }}
+          path: dist/versioned/*
+          if-no-files-found: error
+
+      - name: Upload stable package
+        uses: actions/upload-artifact@v7
+        with:
+          name: stable-${{ matrix.goos }}-${{ matrix.goarch }}
+          path: dist/stable/*
           if-no-files-found: error
 
   release:
@@ -135,14 +140,21 @@ jobs:
       contents: write
       actions: read
     steps:
-      - name: Download packages
+      - name: Download versioned packages
         uses: actions/download-artifact@v8
         with:
-          pattern: packages-*
+          pattern: versioned-*
           merge-multiple: true
-          path: dist
+          path: dist/release
 
-      - name: Generate update metadata
+      - name: Download stable packages
+        uses: actions/download-artifact@v8
+        with:
+          pattern: stable-*
+          merge-multiple: true
+          path: dist/stable
+
+      - name: Generate checksums and update metadata
         shell: bash
         env:
           TAG: ${{ github.ref_name }}
@@ -157,7 +169,8 @@ jobs:
 
           version = sys.argv[1]
           tag = sys.argv[2]
-          dist = pathlib.Path("dist")
+          release_dir = pathlib.Path("dist/release")
+          stable_dir = pathlib.Path("dist/stable")
 
           platforms = [
               ("linux", "amd64"),
@@ -171,29 +184,40 @@ jobs:
           assets = {}
           for goos, goarch in platforms:
               extension = "zip" if goos == "windows" else "tar.gz"
-              name = f"fort-tunnel_{goos}_{goarch}.{extension}"
-              path = dist / name
-              if not path.exists():
-                  raise SystemExit(f"missing stable asset: {path}")
+              versioned_name = f"fort-tunnel_{version}_{goos}_{goarch}.{extension}"
+              stable_name = f"fort-tunnel_{goos}_{goarch}.{extension}"
+              versioned_path = release_dir / versioned_name
+              stable_path = stable_dir / stable_name
+              if not versioned_path.exists():
+                  raise SystemExit(f"missing versioned asset: {versioned_path}")
+              if not stable_path.exists():
+                  raise SystemExit(f"missing stable asset: {stable_path}")
               assets[f"{goos}_{goarch}"] = {
-                  "name": name,
-                  "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+                  "name": stable_name,
+                  "sha256": hashlib.sha256(stable_path.read_bytes()).hexdigest(),
               }
 
           latest = {"version": version, "tag": tag, "assets": assets}
-          (dist / "latest.json").write_text(
+          (stable_dir / "latest.json").write_text(
               json.dumps(latest, indent=2, sort_keys=True) + "\n",
               encoding="utf-8",
           )
 
-          lines = []
-          for path in sorted(dist.glob("*.tar.gz")) + sorted(dist.glob("*.zip")):
-              digest = hashlib.sha256(path.read_bytes()).hexdigest()
-              lines.append(f"{digest}  {path.name}")
-          (dist / "checksums.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+          def write_checksums(directory: pathlib.Path) -> None:
+              lines = []
+              for path in sorted(directory.glob("*.tar.gz")) + sorted(directory.glob("*.zip")):
+                  digest = hashlib.sha256(path.read_bytes()).hexdigest()
+                  lines.append(f"{digest}  {path.name}")
+              (directory / "checksums.txt").write_text(
+                  "\n".join(lines) + "\n",
+                  encoding="utf-8",
+              )
+
+          write_checksums(release_dir)
+          write_checksums(stable_dir)
           PY
 
-      - name: Publish GitHub release
+      - name: Publish GitHub releases
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -201,17 +225,59 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          ls -l dist
+          VERSION="${TAG#v}"
+          prerelease=false
+          case "${TAG}" in
+            *-*) prerelease=true ;;
+          esac
+
           if gh release view "${TAG}" --repo "${REPO}" >/dev/null 2>&1; then
-            gh release upload "${TAG}" dist/* --clobber --repo "${REPO}"
+            # 清理旧布局遗留在版本页上的稳定别名资产。
+            for goos in linux darwin; do
+              for arch in amd64 arm64; do
+                gh release delete-asset "${TAG}" "fort-tunnel_${goos}_${arch}.tar.gz" \
+                  -y --repo "${REPO}" >/dev/null 2>&1 || true
+              done
+            done
+            for arch in amd64 arm64; do
+              gh release delete-asset "${TAG}" "fort-tunnel_windows_${arch}.zip" \
+                -y --repo "${REPO}" >/dev/null 2>&1 || true
+            done
+            # 旧布局曾在版本页生成 latest.json，现已移到 stable 页。
+            gh release delete-asset "${TAG}" "latest.json" \
+              -y --repo "${REPO}" >/dev/null 2>&1 || true
+            gh release upload "${TAG}" dist/release/* --clobber --repo "${REPO}"
           else
             args=()
-            case "${TAG}" in
-              *-*) args+=(--prerelease) ;;
-            esac
-            gh release create "${TAG}" dist/* \
+            if [ "${prerelease}" = true ]; then
+              args+=(--prerelease)
+            fi
+            gh release create "${TAG}" dist/release/* \
               --repo "${REPO}" \
               --title "${TAG}" \
               --generate-notes \
               "${args[@]}"
+          fi
+
+          # 预发布版本不更新 stable，避免自动更新器选中未完成版本。
+          if [ "${prerelease}" = true ]; then
+            echo "skip stable release for prerelease tag ${TAG}"
+            exit 0
+          fi
+
+          notes="稳定别名，仅供自动更新使用。当前版本：${VERSION}。归档和变更记录请使用 ${TAG}。"
+          if gh release view stable --repo "${REPO}" >/dev/null 2>&1; then
+            gh release upload stable dist/stable/* --clobber --repo "${REPO}"
+            gh release edit stable \
+              --repo "${REPO}" \
+              --title "Stable" \
+              --notes "${notes}" \
+              --latest=false
+          else
+            gh release create stable dist/stable/* \
+              --repo "${REPO}" \
+              --target "${GITHUB_SHA}" \
+              --title "Stable" \
+              --notes "${notes}" \
+              --latest=false
           fi
