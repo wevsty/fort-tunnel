@@ -70,8 +70,8 @@ cp example/client.yaml /etc/fort-tunnel/client.yaml
 3. 启动服务端/客户端：
 
 ```bash
-fort-tunnel --config "/etc/fort-tunnel/server.yaml"
-fort-tunnel --config "/etc/fort-tunnel/client.yaml"
+fort-tunnel run --config "/etc/fort-tunnel/server.yaml"
+fort-tunnel run --config "/etc/fort-tunnel/client.yaml"
 ```
 
 运行模式完全由配置文件中的 `listen.mode` 决定，`mode` 为必填项（`server` 或 `client`）。
