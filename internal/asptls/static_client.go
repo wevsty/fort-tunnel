@@ -102,11 +102,14 @@ func NewStaticClient(options StaticClientOptions) (*StaticClient, error) {
 	switch {
 	// 跳过主机名只在内部关闭默认校验，链校验由 VerifyConnection 完成。
 	case options.SkipServerNameVerify && options.CAFile != "":
+		// #nosec G402 -- 仅跳过主机名校验，证书链仍由 VerifyConnection 校验。
 		config.InsecureSkipVerify = true
 	// 只配置指纹而没有 CA 时，使用仅指纹校验；不再依赖系统根证书和主机名。
 	case len(pin) > 0 && options.CAFile == "":
+		// #nosec G402 -- 仅配置证书指纹时使用指纹校验，不依赖系统根和主机名。
 		config.InsecureSkipVerify = true
 	default:
+		// #nosec G402 -- 用户显式配置 insecure_skip_verify，构造时已输出启动告警。
 		config.InsecureSkipVerify = options.InsecureSkipVerify
 	}
 

@@ -223,7 +223,8 @@ func TestStaticServerClearDeadlineError(t *testing.T) {
 	})
 
 	client, err := tls.Dial("tcp", listener.Addr().String(), &tls.Config{
-		MinVersion:         tls.VersionTLS13,
+		MinVersion: tls.VersionTLS13,
+		// #nosec G402 -- 测试客户端连接自签证书服务端，跳过证书校验。
 		InsecureSkipVerify: true,
 	})
 	if err != nil {

@@ -59,6 +59,7 @@ func startStaticTLSBackend(t *testing.T, certFile, keyFile string) string {
 func testCertificateHash(t *testing.T, certFile string) string {
 	t.Helper()
 
+	// #nosec G304 -- 证书路径来自测试临时目录。
 	data, err := os.ReadFile(certFile)
 	if err != nil {
 		t.Fatalf("read certificate: %v", err)

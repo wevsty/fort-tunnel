@@ -215,6 +215,7 @@ func TestASPTLSRejectsTLS12(t *testing.T) {
 
 	config := clientTLSConfig(credentials)
 	config.MinVersion = tls.VersionTLS12
+	// #nosec G402 -- 测试显式使用 TLS 1.2 验证服务端拒绝旧版本。
 	config.MaxVersion = tls.VersionTLS12
 	tlsConn := tls.Client(rawConn, config)
 	_ = rawConn.SetDeadline(time.Now().Add(2 * time.Second))

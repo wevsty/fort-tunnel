@@ -175,6 +175,10 @@ func (a *Authenticator) logFailure(ctx context.Context, conn net.Conn, reason st
 
 // timestampWithin 检查时间戳是否落在 ACCEPT_TIME 窗口内。
 func timestampWithin(timestamp uint64, now time.Time, acceptTime time.Duration) bool {
+	// 非正数窗口视为无效，同时保证后续转换到 uint64 安全。
+	if acceptTime <= 0 {
+		return false
+	}
 	nowUnix := now.Unix()
 	if nowUnix < 0 {
 		return false

@@ -175,6 +175,7 @@ func (b *Blacklist) Run(ctx context.Context, interval time.Duration, logger *slo
 
 // loadBlacklistFile 读取文件并返回匹配器与有效条目数。
 func loadBlacklistFile(path string, logger *slog.Logger) (*Matcher, int, error) {
+	// #nosec G304 -- blacklist_file 路径由运维人员显式提供。
 	file, err := os.Open(path)
 	if err != nil {
 		return nil, 0, fmt.Errorf("open blacklist %q: %w", path, err)

@@ -223,6 +223,7 @@ func (d *duration) value() time.Duration {
 // Load 读取并解析 YAML 配置文件。
 // 未知字段按 AGENTS.md 的约定忽略；路径类字段按配置文件所在目录解析。
 func Load(path string) (*Config, error) {
+	// #nosec G304 -- 配置文件路径由运维人员显式提供。
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("read config %q: %w", path, err)

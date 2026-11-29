@@ -181,7 +181,7 @@ func TestHandshakeIdentityConnectionErrors(t *testing.T) {
 	registry := mustRegistry(t, spec, []auth.User{{Name: "alice", Secret: "alice-secret"}})
 	now := time.Unix(1700000000, 0)
 	authenticator := newTestAuthenticator(t, spec, registry, now, time.Second)
-	frame := makeFrame(spec, identity, testSalt(11), uint64(now.Unix()))
+	frame := makeFrame(spec, identity, testSalt(11), unixSeconds(now))
 
 	if _, _, err := authenticator.HandshakeIdentity(context.Background(), nil); err == nil {
 		t.Fatal("expected nil connection error")

@@ -543,6 +543,7 @@ func TestLongRunningStateBounded(t *testing.T) {
 	controller := newController(t, options)
 
 	for i := 0; i < 1000; i++ {
+		// #nosec G115 -- i 限定在 0..999，按字节拆分用于构造测试地址。
 		ip := netip.AddrFrom4([4]byte{10, byte(i >> 8), byte(i), 1})
 		ticket, err := controller.Admit(&net.TCPAddr{IP: net.IP(ip.AsSlice()), Port: 1}, false)
 		if err != nil {

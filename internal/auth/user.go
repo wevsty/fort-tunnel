@@ -33,6 +33,7 @@ func ParseUsers(values []string) ([]User, error) {
 // ParseUsersFile 从 htpasswd 风格的文件读取用户列表。
 // 文件格式为一行一个 USER_NAME:USER_INPUT_SECRET，冒号后的内容按字面量处理。
 func ParseUsersFile(path string) ([]User, error) {
+	// #nosec G304 -- users_file 路径由运维人员显式提供。
 	file, err := os.Open(path)
 	if err != nil {
 		return nil, fmt.Errorf("open users file %q: %w", path, err)

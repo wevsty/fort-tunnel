@@ -371,6 +371,7 @@ func TestVerifyCertificateFunctions(t *testing.T) {
 	}
 
 	certFile, _, _ := writeTestCertificate(t)
+	// #nosec G304 -- 证书路径来自测试临时目录。
 	data, err := os.ReadFile(certFile)
 	if err != nil {
 		t.Fatalf("read certificate: %v", err)

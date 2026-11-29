@@ -88,6 +88,12 @@ func newTestAuthenticator(t *testing.T, spec HashSpec, registry *Registry, now t
 	return authenticator
 }
 
+// unixSeconds 把测试时间转换为协议时间戳。
+func unixSeconds(t time.Time) uint64 {
+	// #nosec G115 -- 测试时间固定为 Unix epoch 之后。
+	return uint64(t.Unix())
+}
+
 // runHandshake 在本地管道上执行一次认证并返回结果。
 func runHandshake(t *testing.T, authenticator *Authenticator, frame [DataFrameSize]byte) error {
 	t.Helper()
@@ -121,7 +127,7 @@ func TestAuthenticatorSuccessKeepsPipelinedData(t *testing.T) {
 	registry := mustRegistry(t, spec, []auth.User{{Name: "alice", Secret: "alice-secret"}})
 	now := time.Unix(1700000000, 0)
 	authenticator := newTestAuthenticator(t, spec, registry, now, time.Second)
-	frame := makeFrame(spec, identity, testSalt(1), uint64(now.Unix()))
+	frame := makeFrame(spec, identity, testSalt(1), unixSeconds(now))
 
 	serverConn, clientConn := net.Pipe()
 	defer serverConn.Close()
@@ -172,15 +178,15 @@ func TestAuthenticatorRejectsInvalidFrames(t *testing.T) {
 	now := time.Unix(1700000000, 0)
 	authenticator := newTestAuthenticator(t, spec, registry, now, time.Second)
 
-	valid := makeFrame(spec, identity, testSalt(1), uint64(now.Unix()))
+	valid := makeFrame(spec, identity, testSalt(1), unixSeconds(now))
 	badMAC := valid
 	badMAC[authHashOffset] ^= 0xff
 
 	unknown := mustIdentity(t, spec, "bob", "bob-secret")
-	unknownFrame := makeFrame(spec, unknown, testSalt(2), uint64(now.Unix()))
+	unknownFrame := makeFrame(spec, unknown, testSalt(2), unixSeconds(now))
 
-	oldFrame := makeFrame(spec, identity, testSalt(3), uint64(now.Unix())-61)
-	futureFrame := makeFrame(spec, identity, testSalt(4), uint64(now.Unix())+61)
+	oldFrame := makeFrame(spec, identity, testSalt(3), unixSeconds(now)-61)
+	futureFrame := makeFrame(spec, identity, testSalt(4), unixSeconds(now)+61)
 
 	cases := []struct {
 		name  string
@@ -209,7 +215,7 @@ func TestAuthenticatorRejectsReplay(t *testing.T) {
 	registry := mustRegistry(t, spec, []auth.User{{Name: "alice", Secret: "alice-secret"}})
 	now := time.Unix(1700000000, 0)
 	authenticator := newTestAuthenticator(t, spec, registry, now, time.Second)
-	frame := makeFrame(spec, identity, testSalt(7), uint64(now.Unix()))
+	frame := makeFrame(spec, identity, testSalt(7), unixSeconds(now))
 
 	if err := runHandshake(t, authenticator, frame); err != nil {
 		t.Fatalf("first handshake returned error: %v", err)
@@ -330,7 +336,7 @@ func TestAuthenticatorLogsStableFields(t *testing.T) {
 			t.Fatalf("NewAuthenticator returned error: %v", err)
 		}
 
-		frame := makeFrame(spec, identity, testSalt(1), uint64(now.Unix()))
+		frame := makeFrame(spec, identity, testSalt(1), unixSeconds(now))
 		frame[authHashOffset] ^= 0xff
 
 		serverConn, clientConn := net.Pipe()
@@ -386,7 +392,7 @@ func TestAuthenticatorLogsStableFields(t *testing.T) {
 			t.Fatalf("NewAuthenticator returned error: %v", err)
 		}
 
-		frame := makeFrame(spec, identity, testSalt(2), uint64(now.Unix()))
+		frame := makeFrame(spec, identity, testSalt(2), unixSeconds(now))
 		serverConn, clientConn := net.Pipe()
 		defer serverConn.Close()
 		defer clientConn.Close()
@@ -445,7 +451,7 @@ func TestAuthenticationFailureLogsAreNotRateLimited(t *testing.T) {
 
 	const attempts = 5
 	for i := 0; i < attempts; i++ {
-		frame := makeFrame(spec, identity, testSalt(byte(i+20)), uint64(now.Unix()))
+		frame := makeFrame(spec, identity, testSalt(byte(i+20)), unixSeconds(now))
 		frame[authHashOffset] ^= 0xff
 		if err := runHandshake(t, authenticator, frame); !errors.Is(err, ErrAuthentication) {
 			t.Fatalf("attempt %d error = %v", i, err)

@@ -46,7 +46,7 @@ func TestDialerWritesFixedFrame(t *testing.T) {
 	if _, err := io.ReadFull(serverConn, raw[:]); err != nil {
 		t.Fatalf("read frame: %v", err)
 	}
-	expected := makeFrame(spec, identity, salt, uint64(now.Unix()))
+	expected := makeFrame(spec, identity, salt, unixSeconds(now))
 	if raw != expected {
 		t.Fatalf("frame mismatch:\n got: %x\nwant: %x", raw, expected)
 	}

@@ -202,6 +202,7 @@ func TestStaticServerRejectsTLS12(t *testing.T) {
 		RootCAs:    pool,
 		ServerName: "transparent.test",
 		MinVersion: tls.VersionTLS12,
+		// #nosec G402 -- 测试显式使用 TLS 1.2 验证服务端拒绝旧版本。
 		MaxVersion: tls.VersionTLS12,
 	}
 	conn, err := tls.Dial("tcp", listener.Addr().String(), clientConfig)
