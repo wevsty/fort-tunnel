@@ -83,6 +83,21 @@ fort-tunnel --config "/etc/fort-tunnel/client.yaml"
 - [`example/server.yaml`](example/server.yaml)
 - [`example/client.yaml`](example/client.yaml)
 
+### 生成随机密钥
+
+`fort-tunnel rand` 使用 `crypto/rand` 生成随机字节，适合直接作为 `USER_INPUT_SECRET`：
+
+```bash
+# 默认 32 字节，输出标准 base64
+fort-tunnel rand
+
+# 显式指定长度和编码
+fort-tunnel rand --base64 32
+fort-tunnel rand 32 --hex
+```
+
+默认长度为 32 字节，默认输出 base64；`--hex` 切换为十六进制；长度小于 32 字节时会向 stderr 输出警告。
+
 ### 生成 `tls.cert_hash`
 
 `cert_hash` 是服务端**证书 DER** 的 SHA-256 指纹，不是 PEM 文件本身的哈希。

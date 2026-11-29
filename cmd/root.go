@@ -25,12 +25,7 @@ import (
 // minSecretBytes 是启动时触发弱密钥警告的最小长度。
 const minSecretBytes = 32
 
-var (
-	configPath string
-	debug      bool
-)
-
-// rootCmd 是程序入口，运行模式由配置文件中的 listen.mode 决定。
+// rootCmd 是程序入口；run 子命令负责启动隧道。
 var rootCmd = &cobra.Command{
 	Use:   "fort-tunnel",
 	Short: "Provide a secure tunnel for applications",
@@ -41,19 +36,12 @@ The role is determined by listen.mode in the configuration file.
 
 Example:
 
-fort-tunnel --config "/etc/fort-tunnel/config.yaml"
+fort-tunnel run --config "/etc/fort-tunnel/config.yaml"
+fort-tunnel rand --base64 32
 fort-tunnel --version
 `,
-	Args:          cobra.NoArgs,
 	SilenceUsage:  true,
 	SilenceErrors: true,
-	RunE: func(cmd *cobra.Command, args []string) error {
-		// 没有配置文件时展示帮助，保持与历史行为一致。
-		if configPath == "" {
-			return cmd.Help()
-		}
-		return run(cmd.Context())
-	},
 }
 
 // Execute 执行根命令并处理返回错误。
@@ -71,8 +59,6 @@ func init() {
 	rootCmd.CompletionOptions.DisableDefaultCmd = true
 	rootCmd.Version = version.String()
 	rootCmd.SetVersionTemplate("fort-tunnel {{.Version}}\n")
-	rootCmd.PersistentFlags().StringVarP(&configPath, "config", "c", "", "path to YAML configuration file")
-	rootCmd.PersistentFlags().BoolVarP(&debug, "debug", "d", false, "force debug log level")
 }
 
 func run(ctx context.Context) error {

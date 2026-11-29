@@ -40,7 +40,7 @@ func TestRootHelpExposesExpectedOptions(t *testing.T) {
 	}
 
 	help := output.String()
-	for _, want := range []string{"--config", "--debug", "--help", "--version"} {
+	for _, want := range []string{"run", "rand", "--help", "--version"} {
 		if !strings.Contains(help, want) {
 			t.Fatalf("help output missing %q:\n%s", want, help)
 		}
@@ -48,6 +48,26 @@ func TestRootHelpExposesExpectedOptions(t *testing.T) {
 	for _, unwanted := range []string{"--listen", "--connect", "--protocol", "--hash-algorithm", "--log-level", "completion", "server", "client"} {
 		if strings.Contains(help, unwanted) {
 			t.Fatalf("help output contains unexpected token %q:\n%s", unwanted, help)
+		}
+	}
+}
+
+// TestRunHelpExposesConfig 检查 run 子命令暴露配置文件与调试选项。
+func TestRunHelpExposesConfig(t *testing.T) {
+	resetRootInfoFlags()
+
+	var output bytes.Buffer
+	rootCmd.SetArgs([]string{"run", "--help"})
+	rootCmd.SetOut(&output)
+	rootCmd.SetErr(&output)
+
+	if err := rootCmd.Execute(); err != nil {
+		t.Fatalf("Execute returned error: %v", err)
+	}
+	help := output.String()
+	for _, want := range []string{"--config", "--debug"} {
+		if !strings.Contains(help, want) {
+			t.Fatalf("run help output missing %q:\n%s", want, help)
 		}
 	}
 }
