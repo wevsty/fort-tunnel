@@ -1,127 +1,131 @@
 # fort-tunnel
 
-fort-tunnel 是一个面向 SSH、RDP 等敏感端口的**安全访问代理**。
-fort-tunnel 可以把真实服务置于认证/加密隧道之后，减少端口直接暴露带来的扫描与暴力破解风险。
-fort-tunnel 也可以为非加密服务提供安全的加密隧道。
+> Chinese version: [docs/README_zh_cn.md](docs/README_zh_cn.md)
+
+fort-tunnel is a **secure access proxy** for sensitive ports such as SSH and RDP.
+It places the real service behind an authenticated and optionally encrypted tunnel, reducing the scan and brute-force exposure caused by directly publishing a port.
+It can also wrap a non-encrypted service in a secure encrypted tunnel.
 
 ```text
-客户端应用
+client application
    │
    ▼
-[fort-tunnel client 模式] ── ASP / ASPTLS / TLS ──▶ [fort-tunnel server 模式] ──▶ 真实服务
+[fort-tunnel client mode] ── ASP / ASPTLS / TLS ──▶ [fort-tunnel server mode] ──▶ real service
 ```
 
-## 协议
+## Protocols
 
-| 协议 | 认证 | 加密 | 说明 |
+| Protocol | Authentication | Encryption | Description |
 | --- | --- | --- | --- |
-| `tcp` | 无 | 无 | 纯TCP转发 |
-| `asp` | 有 | 无 | 仅进行用户验证，适合后端协议本身已有加密的场景，例如 SSH |
-| `asptls` | 有 | TLS 1.3 | 兼顾用户验证和数据加密需求 |
-| `tls` | 无 | TLS 1.3 | 透明 TLS，可为不支持TLS的服务附加TLS |
+| `tcp` | none | none | Plain TCP forwarding |
+| `asp` | yes | none | User authentication only; suits backends that already encrypt, such as SSH |
+| `asptls` | yes | TLS 1.3 | User authentication plus data encryption |
+| `tls` | none | TLS 1.3 | Transparent TLS; adds TLS to services that do not support it |
 
-## 工作模式
+## Operating modes
 
-### 服务端
+### Server
 
-服务端监听公网或受限网络地址，完成认证/解密后把连接转发到真实后端：
-
-```text
-公网客户端 → fort-tunnel（server 模式）→ 127.0.0.1:22
-```
-
-### 客户端
-
-客户端在本地监听一个端口，把本地应用的连接通过 ASP/ASPTLS 送到服务端：
+The server listens on a public or restricted address and forwards connections to the real backend after authentication and decryption:
 
 ```text
-本地应用 → fort-tunnel（client 模式）→ fort-tunnel（server 模式）→ 真实服务
+public client → fort-tunnel (server mode) → 127.0.0.1:22
 ```
 
-## 构建
+### Client
 
-需要 Go 1.27.4 或更高兼容版本。
+The client listens on a local port and sends local application connections to the server over ASP/ASPTLS:
+
+```text
+local application → fort-tunnel (client mode) → fort-tunnel (server mode) → real service
+```
+
+## Building
+
+Go 1.27.4 or a later compatible version is required.
 
 ```bash
 go build ./...
 go test ./...
 ```
 
-## 快速开始
+## Quick start
 
-1. 复制并修改示例配置：
+1. Copy and edit the example configurations:
 
 ```bash
 cp example/server.yaml /etc/fort-tunnel/server.yaml
 cp example/client.yaml /etc/fort-tunnel/client.yaml
 ```
 
-2. 替换两份配置中的 `REPLACE_WITH_HIGH_ENTROPY_PSK_AT_LEAST_32_BYTES`，并确保两端使用相同的
-   `USER_NAME`、密钥和 `hash_algorithm`。
+2. Replace `REPLACE_WITH_HIGH_ENTROPY_PSK_AT_LEAST_32_BYTES` in both files, and make sure both sides use the same
+   `USER_NAME`, secret and `hash_algorithm`.
 
-3. 启动服务端/客户端：
+3. Start the server and the client:
 
 ```bash
 fort-tunnel run --config "/etc/fort-tunnel/server.yaml"
 fort-tunnel run --config "/etc/fort-tunnel/client.yaml"
 ```
 
-## 配置
+## Configuration
 
-完整且逐项注释的示例见：
+See the fully annotated examples:
 
 - [`example/server.yaml`](example/server.yaml)
 - [`example/client.yaml`](example/client.yaml)
 
-### 生成随机密钥
+### Generating a random secret
 
-`fort-tunnel rand` 使用 `crypto/rand` 生成随机字节，适合直接作为 `USER_INPUT_SECRET`：
+`fort-tunnel rand` uses `crypto/rand` to generate random bytes suitable as a `USER_INPUT_SECRET`:
 
 ```bash
-# 默认 32 字节，输出标准 base64
+# 32 bytes by default, standard base64 output
 fort-tunnel rand
 
-# 显式指定长度和编码
+# explicit length and encoding
 fort-tunnel rand --base64 32
 fort-tunnel rand 32 --hex
 ```
 
-默认长度为 32 字节，默认输出 base64；`--hex` 切换为十六进制；长度小于 32 字节时会向 stderr 输出警告。
+The default length is 32 bytes and the default encoding is base64; `--hex` switches to hexadecimal; lengths below 32 bytes produce a warning on stderr.
 
-### 自签证书
+### Self-signed certificates
 
-透明 TLS 模式下客户端默认同时校验证书链和主机名。
-自签证书如果没有与 `connect` 主机名或 `tls.server_name` 匹配的 SAN，握手会失败。
+In transparent TLS mode the client verifies both the certificate chain and the host name by default.
+A self-signed certificate without a SAN matching the `connect` host name or `tls.server_name` will fail the handshake.
 
-可选处理方式：
-- 重新签发带正确 SAN 的证书，并设置 `tls.server_name`（推荐）。
-- 只配置 `tls.cert_hash`：使用仅指纹校验，不校验主机名和系统根；证书轮换时需要同步更新配置。
-- 配置 `tls.ca_file` 并设置 `tls.skip_server_name_verify: true`：仍然校验证书链，但跳过主机名校验；启动时输出 WARN。
+Available options:
 
-### 如何获得 `tls.cert_hash`
+- Reissue the certificate with the correct SAN and set `tls.server_name` (recommended).
+- Configure only `tls.cert_hash`: verify by fingerprint only, skipping the host name and system roots; the configuration must be updated whenever the certificate rotates.
+- Configure `tls.ca_file` plus `tls.skip_server_name_verify: true`: the certificate chain is still verified but the host name check is skipped; a WARN is logged at startup.
 
-`cert_hash` 是服务端**证书 DER** 的 SHA-256 指纹，不是 PEM 文件本身的哈希。
+### Obtaining `tls.cert_hash`
+
+`cert_hash` is the SHA-256 fingerprint of the server **certificate DER**, not a hash of the PEM file itself.
 
 ```bash
-# 直接输出带冒号的指纹，复制 "=" 后面的值即可
+# prints a colon-separated fingerprint; copy the value after "="
 openssl x509 -in server.crt -noout -fingerprint -sha256
 
-# 或输出不带冒号的小写十六进制
+# or print lowercase hex without colons
 openssl x509 -in server.crt -outform DER | sha256sum
 
-# 如果证书文件是 DER 格式
+# if the certificate file is in DER format
 openssl x509 -inform DER -in server.crt -noout -fingerprint -sha256
 ```
 
-以下两种写法都可以直接填入 `cert_hash`：
+Both of the following forms can be used directly for `cert_hash`:
 
 ```yaml
 cert_hash: "AB:CD:EF:..."
 cert_hash: "sha256:abcdef..."
 ```
 
-## fail2ban 支持
-可解析的关键日志：
+## fail2ban support
+
+Key log lines that can be parsed:
 
 ```text
 [WARN] asp authentication failure: event=auth_failure remote_ip=192.0.1.10 protocol=asp reason=bad_mac
@@ -129,7 +133,7 @@ cert_hash: "sha256:abcdef..."
 [WARN] ip blocked: event=ip_blocked remote_ip=192.0.1.10 prefix=192.0.1.10/32 duration=5m0s reason=asp_authentication_failure
 ```
 
-示例 filter：
+Example filter:
 
 ```ini
 [Definition]
@@ -138,10 +142,10 @@ failregex = ^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} \[WARN\] asp authentication fai
 ignoreregex =
 ```
 
-## 文档
+## Documentation
 
-- [`docs/spec/protocol_asp.md`](docs/spec/protocol_asp.md)：ASP 协议
-- [`docs/spec/protocol_asp_tls.md`](docs/spec/protocol_asp_tls.md)：ASPTLS 协议
+- [`docs/spec/protocol_asp.md`](docs/spec/protocol_asp.md): the ASP protocol
+- [`docs/spec/protocol_asp_tls.md`](docs/spec/protocol_asp_tls.md): the ASPTLS protocol
 
 ## License
 
