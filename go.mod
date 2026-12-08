@@ -5,7 +5,7 @@ go 1.27.4
 require (
 	github.com/spf13/cobra v1.10.2 // direct
 	go.yaml.in/yaml/v4 v4.0.0
-	golang.org/x/crypto v0.59.0
+	golang.org/x/crypto v0.60.0
 )
 
 require (
