@@ -54,17 +54,25 @@ func (f dataFrame) marshal() [DataFrameSize]byte {
 }
 
 // parseDataFrame 从固定长度字节序列解析认证帧。
+// 调用方总是传入固定长度数组；长度检查保留给测试与未来可变输入。
 func parseDataFrame(raw []byte) (dataFrame, error) {
 	if len(raw) != DataFrameSize {
 		return dataFrame{}, fmt.Errorf("invalid ASP frame size %d, want %d", len(raw), DataFrameSize)
 	}
 
+	var fixed [DataFrameSize]byte
+	copy(fixed[:], raw)
+	return decodeDataFrame(fixed), nil
+}
+
+// decodeDataFrame 从固定长度数组中解析认证帧。
+func decodeDataFrame(raw [DataFrameSize]byte) dataFrame {
 	var frame dataFrame
 	copy(frame.salt[:], raw[saltOffset:timestampOffset])
 	frame.timestamp = binary.BigEndian.Uint64(raw[timestampOffset:userIDOffset])
 	frame.userID = binary.BigEndian.Uint64(raw[userIDOffset:authHashOffset])
 	copy(frame.authHash[:], raw[authHashOffset:DataFrameSize])
-	return frame, nil
+	return frame
 }
 
 // buildPublicMessage 按协议顺序拼装 PUBLIC_MESSAGE。

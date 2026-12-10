@@ -163,19 +163,14 @@ func TestRandConflictingEncodings(t *testing.T) {
 // TestRandomSecret 检查编码后长度与随机性。
 func TestRandomSecret(t *testing.T) {
 	for _, useHex := range []bool{false, true} {
-		first, err := randomSecret(32, useHex)
-		if err != nil {
-			t.Fatalf("randomSecret returned error: %v", err)
-		}
-		second, err := randomSecret(32, useHex)
-		if err != nil {
-			t.Fatalf("randomSecret returned error: %v", err)
-		}
+		first := randomSecret(32, useHex)
+		second := randomSecret(32, useHex)
 		if first == second {
 			t.Fatal("two random secrets should not be identical")
 		}
 
 		var decoded []byte
+		var err error
 		if useHex {
 			decoded, err = hex.DecodeString(first)
 		} else {

@@ -7,9 +7,62 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 )
+
+// stubConn 是测试用的可控 net.Conn。
+type stubConn struct {
+	readData  []byte
+	readErr   error
+	writeErr  error
+	blockRead bool
+	closed    chan struct{}
+	closeOnce sync.Once
+}
+
+// newStubConn 创建测试连接。
+func newStubConn() *stubConn {
+	return &stubConn{closed: make(chan struct{})}
+}
+
+func (c *stubConn) Read(p []byte) (int, error) {
+	if c.blockRead {
+		<-c.closed
+		return 0, io.EOF
+	}
+	if len(c.readData) > 0 {
+		n := copy(p, c.readData)
+		c.readData = c.readData[n:]
+		return n, nil
+	}
+	if c.readErr != nil {
+		return 0, c.readErr
+	}
+	return 0, io.EOF
+}
+
+func (c *stubConn) Write(p []byte) (int, error) {
+	if c.writeErr != nil {
+		return 0, c.writeErr
+	}
+	return len(p), nil
+}
+
+func (c *stubConn) Close() error {
+	c.closeOnce.Do(func() {
+		close(c.closed)
+	})
+	return nil
+}
+
+func (c *stubConn) LocalAddr() net.Addr              { return nil }
+func (c *stubConn) RemoteAddr() net.Addr             { return nil }
+func (c *stubConn) SetDeadline(time.Time) error      { return nil }
+func (c *stubConn) SetReadDeadline(time.Time) error  { return nil }
+func (c *stubConn) SetWriteDeadline(time.Time) error { return nil }
 
 // tcpPair 在 IPv4 本地回环创建一对已连接的 TCP 连接。
 func tcpPair(t *testing.T) (*net.TCPConn, *net.TCPConn) {
@@ -276,5 +329,32 @@ func TestRelayIdleResetsOnTraffic(t *testing.T) {
 	}
 	if err := waitRelay(t, done); err != nil {
 		t.Fatalf("Relay returned error: %v", err)
+	}
+}
+
+// TestCopyConnWriteError 检查写入失败时返回带上下文的错误。
+func TestCopyConnWriteError(t *testing.T) {
+	src := newStubConn()
+	src.readData = []byte("payload")
+	dst := newStubConn()
+	dst.writeErr = errors.New("write failed")
+
+	err := copyConn(dst, src, nil)
+	if err == nil || !strings.Contains(err.Error(), "relay write") {
+		t.Fatalf("copyConn error = %v, want relay write error", err)
+	}
+}
+
+// TestRelayReturnsFirstError 检查一个方向出错时 Relay 返回该错误。
+func TestRelayReturnsFirstError(t *testing.T) {
+	readErr := errors.New("read failed")
+	a := newStubConn()
+	a.readErr = readErr
+	b := newStubConn()
+	b.blockRead = true
+
+	err := Relay(context.Background(), a, b, 0)
+	if !errors.Is(err, readErr) {
+		t.Fatalf("Relay error = %v, want %v", err, readErr)
 	}
 }

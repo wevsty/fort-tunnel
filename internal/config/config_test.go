@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"fort-tunnel/internal/asp"
 )
 
 func writeConfig(t *testing.T, content string) string {
@@ -38,6 +40,9 @@ func TestLoadDefaults(t *testing.T) {
 	}
 	if cfg.Tunnel.AcceptTime != 60*time.Second {
 		t.Fatalf("unexpected accept_time: %v", cfg.Tunnel.AcceptTime)
+	}
+	if cfg.Tunnel.ReplayCacheCapacity != asp.DefaultReplayCacheCapacity {
+		t.Fatalf("unexpected replay_cache_capacity: %d", cfg.Tunnel.ReplayCacheCapacity)
 	}
 	if cfg.Tunnel.AuthTimeout != 5*time.Second {
 		t.Fatalf("unexpected auth_timeout: %v", cfg.Tunnel.AuthTimeout)
@@ -83,6 +88,7 @@ listen:
   protocol: "asptls"
   hash_algorithm: "sha512"
   accept_time: 30
+  replay_cache_capacity: 128
   auth_timeout: "3s"
   dial_timeout: "4s"
   idle_timeout: "5s"
@@ -104,6 +110,9 @@ log:
 	}
 	if cfg.Tunnel.AcceptTime != 30*time.Second {
 		t.Fatalf("unexpected accept_time: %v", cfg.Tunnel.AcceptTime)
+	}
+	if cfg.Tunnel.ReplayCacheCapacity != 128 {
+		t.Fatalf("unexpected replay_cache_capacity: %d", cfg.Tunnel.ReplayCacheCapacity)
 	}
 	if cfg.Tunnel.AuthTimeout != 3*time.Second {
 		t.Fatalf("unexpected auth_timeout: %v", cfg.Tunnel.AuthTimeout)
@@ -140,17 +149,25 @@ func TestInvalidValuesRejected(t *testing.T) {
 		},
 		{
 			name:    "zero accept_time",
-			content: strings.ReplaceAll(minimalServerConfig, `protocol: "asp"`, `protocol: "asp"\n  accept_time: 0`),
+			content: minimalServerConfig + "  accept_time: 0\n",
 			loadErr: true,
 		},
 		{
+			name:    "zero replay_cache_capacity",
+			content: minimalServerConfig + "  replay_cache_capacity: 0\n",
+		},
+		{
+			name:    "negative replay_cache_capacity",
+			content: minimalServerConfig + "  replay_cache_capacity: -1\n",
+		},
+		{
 			name:    "zero auth_timeout",
-			content: strings.ReplaceAll(minimalServerConfig, `protocol: "asp"`, `protocol: "asp"\n  auth_timeout: "0s"`),
+			content: minimalServerConfig + "  auth_timeout: \"0s\"\n",
 			loadErr: true,
 		},
 		{
 			name:    "negative idle_timeout",
-			content: strings.ReplaceAll(minimalServerConfig, `protocol: "asp"`, `protocol: "asp"\n  idle_timeout: "-1s"`),
+			content: minimalServerConfig + "  idle_timeout: \"-1s\"\n",
 			loadErr: true,
 		},
 		{
@@ -239,6 +256,30 @@ listen:
 	}
 	if err := cfg.Validate(); err != nil {
 		t.Fatalf("Validate returned error: %v", err)
+	}
+}
+
+// TestClientIgnoresReplayCacheCapacity 检查客户端忽略服务端专用的重放缓存容量。
+func TestClientIgnoresReplayCacheCapacity(t *testing.T) {
+	content := `
+listen:
+  mode: client
+  listen: "127.0.0.1:2222"
+  connect: "server.example.com:2200"
+  protocol: "asp"
+  replay_cache_capacity: 0
+  users:
+    - "alice:secret1"
+`
+	cfg, err := Load(writeConfig(t, content))
+	if err != nil {
+		t.Fatalf("Load returned error: %v", err)
+	}
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("Validate returned error: %v", err)
+	}
+	if cfg.Tunnel.ReplayCacheCapacity != 0 {
+		t.Fatalf("replay_cache_capacity = %d, want 0", cfg.Tunnel.ReplayCacheCapacity)
 	}
 }
 

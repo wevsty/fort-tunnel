@@ -3,6 +3,7 @@ package auth
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -77,5 +78,42 @@ func TestParseUsersFile(t *testing.T) {
 	}
 	if users[1].Name != "bob" || users[1].Secret != "secret2" {
 		t.Fatalf("unexpected second user: %#v", users[1])
+	}
+}
+
+// TestParseUsersFileErrors 检查打开、解析与超长行错误。
+func TestParseUsersFileErrors(t *testing.T) {
+	if _, err := ParseUsersFile(filepath.Join(t.TempDir(), "missing")); err == nil {
+		t.Fatal("expected open error")
+	}
+
+	badLine := filepath.Join(t.TempDir(), "bad.htpasswd")
+	if err := os.WriteFile(badLine, []byte("missing-separator\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ParseUsersFile(badLine); err == nil {
+		t.Fatal("expected parse error")
+	}
+
+	longLine := filepath.Join(t.TempDir(), "long.htpasswd")
+	if err := os.WriteFile(longLine, []byte(strings.Repeat("a", 1024*1024+1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ParseUsersFile(longLine); err == nil {
+		t.Fatal("expected scanner error")
+	}
+}
+
+// TestMergeSuccess 检查没有重复用户名时的合并结果。
+func TestMergeSuccess(t *testing.T) {
+	users, err := Merge(
+		[]User{{Name: "alice", Secret: "one"}},
+		[]User{{Name: "bob", Secret: "two"}},
+	)
+	if err != nil {
+		t.Fatalf("Merge returned error: %v", err)
+	}
+	if len(users) != 2 || users[0].Name != "alice" || users[1].Name != "bob" {
+		t.Fatalf("unexpected merged users: %#v", users)
 	}
 }

@@ -197,3 +197,94 @@ var (
 	// ErrTestHandshake 是测试用握手错误。
 	ErrTestHandshake = errors.New("test handshake failure")
 )
+
+// TestHandleNilTicket 检查准入控制器返回 nil 凭据时不会拨后端。
+func TestHandleNilTicket(t *testing.T) {
+	serverConn, clientConn := net.Pipe()
+	defer clientConn.Close()
+
+	dialed := false
+	options := ServeOptions{
+		Guard:  &stubGuard{},
+		Target: "127.0.0.1:1",
+		Dialer: dialFunc(func(context.Context, string, string) (net.Conn, error) {
+			dialed = true
+			return nil, errors.New("should not dial")
+		}),
+		Logger: discardLogger(),
+	}
+
+	handle(context.Background(), serverConn, options, discardLogger())
+	if dialed {
+		t.Fatal("backend dial must not happen when ticket is nil")
+	}
+}
+
+// TestHandleAuthFailureDefaultReason 检查未配置原因时使用 handshake_failure。
+func TestHandleAuthFailureDefaultReason(t *testing.T) {
+	serverConn, clientConn := net.Pipe()
+	defer clientConn.Close()
+
+	ticket := &stubTicket{}
+	options := ServeOptions{
+		Guard:      &stubGuard{ticket: ticket},
+		Handshaker: handshakeFunc(func(context.Context, net.Conn) (net.Conn, error) { return nil, ErrTestHandshake }),
+		Logger:     discardLogger(),
+	}
+
+	handle(context.Background(), serverConn, options, discardLogger())
+
+	_, failed, _, reason := ticket.counts()
+	if failed != 1 || reason != "handshake_failure" {
+		t.Fatalf("ticket failed=%d reason=%q, want 1 and handshake_failure", failed, reason)
+	}
+}
+
+// TestHandleHandshakeNilConn 检查握手返回 nil 连接时不拨后端。
+func TestHandleHandshakeNilConn(t *testing.T) {
+	serverConn, clientConn := net.Pipe()
+	defer clientConn.Close()
+
+	dialed := false
+	options := ServeOptions{
+		Handshaker: handshakeFunc(func(context.Context, net.Conn) (net.Conn, error) { return nil, nil }),
+		Dialer: dialFunc(func(context.Context, string, string) (net.Conn, error) {
+			dialed = true
+			return nil, errors.New("should not dial")
+		}),
+		Logger: discardLogger(),
+	}
+
+	handle(context.Background(), serverConn, options, discardLogger())
+	if dialed {
+		t.Fatal("backend dial must not happen when handshake returns nil")
+	}
+}
+
+// nilRemoteConn 模拟 RemoteAddr 返回 nil 的连接。
+type nilRemoteConn struct {
+	net.Conn
+}
+
+// RemoteAddr 返回 nil。
+func (nilRemoteConn) RemoteAddr() net.Addr {
+	return nil
+}
+
+// TestRemoteAddress 检查对端地址为空与正常两种情况。
+func TestRemoteAddress(t *testing.T) {
+	if got := remoteAddress(nil); got != "" {
+		t.Fatalf("remoteAddress(nil) = %q, want empty", got)
+	}
+
+	serverConn, clientConn := net.Pipe()
+	defer serverConn.Close()
+	defer clientConn.Close()
+
+	if got := remoteAddress(serverConn); got == "" {
+		t.Fatal("remoteAddress should return pipe address")
+	}
+	if got := remoteAddress(nilRemoteConn{Conn: serverConn}); got != "" {
+		t.Fatalf("remoteAddress(nilRemote) = %q, want empty", got)
+	}
+}

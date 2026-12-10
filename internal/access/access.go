@@ -146,6 +146,9 @@ func (b *Blacklist) Reload(logger *slog.Logger) error {
 
 // Run 按 interval 周期重载黑名单；interval 为 0 时不启动。
 func (b *Blacklist) Run(ctx context.Context, interval time.Duration, logger *slog.Logger) {
+	if logger == nil {
+		logger = slog.Default()
+	}
 	if b == nil || interval <= 0 {
 		return
 	}
@@ -157,18 +160,23 @@ func (b *Blacklist) Run(ctx context.Context, interval time.Duration, logger *slo
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			if err := b.Reload(logger); err != nil {
-				if errors.Is(err, ErrNoEntries) {
-					logger.Warn("blacklist reload produced no entries; keeping previous snapshot",
-						"file", b.path,
-					)
-				} else {
-					logger.Error("blacklist reload failed; keeping previous snapshot",
-						"file", b.path,
-						"reason", err,
-					)
-				}
-			}
+			b.reloadOnce(logger)
+		}
+	}
+}
+
+// reloadOnce 执行一次重载，并在失败时保留旧快照。
+func (b *Blacklist) reloadOnce(logger *slog.Logger) {
+	if err := b.Reload(logger); err != nil {
+		if errors.Is(err, ErrNoEntries) {
+			logger.Warn("blacklist reload produced no entries; keeping previous snapshot",
+				"file", b.path,
+			)
+		} else {
+			logger.Error("blacklist reload failed; keeping previous snapshot",
+				"file", b.path,
+				"reason", err,
+			)
 		}
 	}
 }

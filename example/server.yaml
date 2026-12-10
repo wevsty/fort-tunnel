@@ -29,6 +29,10 @@ listen:
   # 允许的客户端时间戳误差，单位秒。
   accept_time: 60
 
+  # 重放缓存容量上限，必须大于 0；缓存满时按插入时间淘汰最旧记录。
+  # 仅服务端 asp / asptls 生效，客户端配置会被忽略。
+  replay_cache_capacity: 65536
+
   # 从连接建立到读满 ASP 认证帧/完成 TLS 握手的超时。
   auth_timeout: "5s"
 
@@ -44,7 +48,7 @@ listen:
   # 推荐使用 openssl 等工具生成高强度的PSK
   # openssl rand -base64 32
   users:
-    - "test01:REPLACE_WITH_HIGH_ENTROPY_PSK_AT_LEAST_32_BYTES"
+    - "test01:RAND_SECRET"
 
   # 可选用户文件，一行一个 USER_NAME:USER_INPUT_SECRET。
   # 与上面的 users 合并；跨来源同名用户会拒绝启动。

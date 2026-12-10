@@ -8,6 +8,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -74,6 +75,22 @@ func TestParseListRejectsInvalidEntries(t *testing.T) {
 			t.Fatalf("expected error for %q", value)
 		}
 	}
+
+	if _, err := ParseList([]string{"192.0.2.1", "not-an-ip"}); err == nil {
+		t.Fatal("expected ParseList to propagate entry error")
+	}
+}
+
+// TestNewMatcherNormalizesMappedPrefix 检查直接传入的 IPv4-mapped 前缀会被归一化。
+func TestNewMatcherNormalizesMappedPrefix(t *testing.T) {
+	mapped := netip.MustParsePrefix("::ffff:192.0.2.0/120")
+	matcher := NewMatcher([]netip.Prefix{mapped})
+	if matcher == nil {
+		t.Fatal("matcher is nil")
+	}
+	if !matcher.Contains(netip.MustParseAddr("192.0.2.5")) {
+		t.Fatal("mapped prefix should match normalized IPv4 address")
+	}
 }
 
 // TestNewMatcherEmpty 检查空列表返回 nil 匹配器。
@@ -129,6 +146,34 @@ func TestLoadBlacklistErrors(t *testing.T) {
 	}
 	if _, err := LoadBlacklist(path, discardLogger()); err == nil {
 		t.Fatal("expected no valid entries error")
+	}
+
+	if err := os.WriteFile(path, []byte(strings.Repeat("a", 1024*1024+1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadBlacklist(path, discardLogger()); err == nil {
+		t.Fatal("expected scanner read error")
+	}
+}
+
+// TestNilMatcherAndBlacklist 检查 nil 接收者与 nil 日志器。
+func TestNilMatcherAndBlacklist(t *testing.T) {
+	var blacklist *Blacklist
+	if blacklist.Contains(netip.MustParseAddr("192.0.2.1")) {
+		t.Fatal("nil blacklist should not match")
+	}
+	blacklist.Run(context.Background(), time.Second, nil)
+
+	path := filepath.Join(t.TempDir(), "block.txt")
+	if err := os.WriteFile(path, []byte("192.0.2.1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := LoadBlacklist(path, nil)
+	if err != nil {
+		t.Fatalf("LoadBlacklist with nil logger returned error: %v", err)
+	}
+	if err := loaded.Reload(nil); err != nil {
+		t.Fatalf("Reload with nil logger returned error: %v", err)
 	}
 }
 
@@ -199,5 +244,55 @@ func TestBlacklistRunStopsOnContext(t *testing.T) {
 	case <-done:
 	case <-time.After(time.Second):
 		t.Fatal("reload goroutine did not stop")
+	}
+}
+
+// TestBlacklistRunTicker 检查周期重载会按间隔触发。
+func TestBlacklistRunTicker(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "block.txt")
+	if err := os.WriteFile(path, []byte("192.0.2.1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	blacklist, err := LoadBlacklist(path, discardLogger())
+	if err != nil {
+		t.Fatalf("LoadBlacklist returned error: %v", err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		blacklist.Run(ctx, 5*time.Millisecond, discardLogger())
+		close(done)
+	}()
+	time.Sleep(50 * time.Millisecond)
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("reload goroutine did not stop")
+	}
+}
+
+// TestBlacklistReloadOnceBranches 检查周期重载的两类失败日志分支。
+func TestBlacklistReloadOnceBranches(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "block.txt")
+	if err := os.WriteFile(path, []byte("192.0.2.1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	blacklist, err := LoadBlacklist(path, discardLogger())
+	if err != nil {
+		t.Fatalf("LoadBlacklist returned error: %v", err)
+	}
+
+	if err := os.WriteFile(path, []byte("# empty\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	blacklist.reloadOnce(discardLogger())
+
+	blacklist.path = filepath.Join(t.TempDir(), "missing.txt")
+	blacklist.reloadOnce(discardLogger())
+
+	if !blacklist.Contains(netip.MustParseAddr("192.0.2.1")) {
+		t.Fatal("failed reload must keep previous snapshot")
 	}
 }

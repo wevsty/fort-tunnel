@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"strings"
 	"testing"
 	"time"
 )
@@ -337,5 +338,103 @@ func TestTCPDialerReturnsError(t *testing.T) {
 func TestListenRejectsInvalidAddress(t *testing.T) {
 	if _, err := Listen(context.Background(), "not-an-address"); err == nil {
 		t.Fatal("expected listen error")
+	}
+}
+
+// TestTCPDialerDefaultsNetwork 检查未指定网络时按 tcp 拨号。
+func TestTCPDialerDefaultsNetwork(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	defer listener.Close()
+
+	accepted := make(chan struct{})
+	go func() {
+		conn, err := listener.Accept()
+		if err == nil {
+			_ = conn.Close()
+		}
+		close(accepted)
+	}()
+
+	dialer := TCPDialer{Timeout: time.Second}
+	conn, err := dialer.DialContext(context.Background(), "", listener.Addr().String())
+	if err != nil {
+		t.Fatalf("DialContext returned error: %v", err)
+	}
+	_ = conn.Close()
+	<-accepted
+}
+
+// stubAddr 是测试用 net.Addr。
+type stubAddr string
+
+func (a stubAddr) Network() string { return "tcp" }
+func (a stubAddr) String() string  { return string(a) }
+
+// errorListener 是 Accept 直接返回错误的监听器。
+type errorListener struct {
+	err error
+}
+
+func (l errorListener) Accept() (net.Conn, error) { return nil, l.err }
+func (l errorListener) Close() error              { return nil }
+func (l errorListener) Addr() net.Addr            { return stubAddr("stub:1") }
+
+// TestServeRejectsNilOptions 检查空监听器与空拨号器被拒绝。
+func TestServeRejectsNilOptions(t *testing.T) {
+	if err := Serve(context.Background(), ServeOptions{}); err == nil {
+		t.Fatal("expected nil listener error")
+	}
+
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	defer listener.Close()
+	if err := Serve(context.Background(), ServeOptions{Listener: listener}); err == nil {
+		t.Fatal("expected nil dialer error")
+	}
+}
+
+// TestServeReturnsAcceptError 检查 Accept 非上下文错误会返回。
+func TestServeReturnsAcceptError(t *testing.T) {
+	acceptErr := errors.New("accept failed")
+	err := Serve(context.Background(), ServeOptions{
+		Listener: errorListener{err: acceptErr},
+		Dialer:   TCPDialer{},
+		Logger:   discardLogger(),
+	})
+	if err == nil || !strings.Contains(err.Error(), "accept on") {
+		t.Fatalf("Serve error = %v, want accept error", err)
+	}
+}
+
+// TestServeDefaultLogger 检查未提供日志器时使用默认日志器。
+func TestServeDefaultLogger(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+
+	done := make(chan error, 1)
+	go func() {
+		done <- Serve(ctx, ServeOptions{
+			Listener: listener,
+			Dialer:   TCPDialer{Timeout: time.Second},
+			Target:   "127.0.0.1:1",
+		})
+	}()
+	cancel()
+
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("Serve returned error: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Serve did not stop in time")
 	}
 }

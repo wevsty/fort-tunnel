@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/spf13/cobra"
+
 	"fort-tunnel/internal/auth"
 	"fort-tunnel/internal/config"
 	"fort-tunnel/internal/version"
@@ -18,8 +20,16 @@ import (
 
 // resetRootInfoFlags 重置信息类布尔选项，避免多次 Execute 相互影响。
 func resetRootInfoFlags() {
+	resetCommandInfoFlags(rootCmd)
+	for _, sub := range rootCmd.Commands() {
+		resetCommandInfoFlags(sub)
+	}
+}
+
+// resetCommandInfoFlags 重置单个命令的 help/version 选项。
+func resetCommandInfoFlags(cmd *cobra.Command) {
 	for _, name := range []string{"help", "version"} {
-		if flag := rootCmd.Flags().Lookup(name); flag != nil {
+		if flag := cmd.Flags().Lookup(name); flag != nil {
 			_ = flag.Value.Set("false")
 			flag.Changed = false
 		}

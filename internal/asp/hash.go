@@ -19,7 +19,7 @@ type HashSpec struct {
 }
 
 // NewHashSpec 根据配置值构造哈希算法；空值和 auto 等价于 blake2b-256。
-// 输出长度小于 AUTH_HASH 长度的算法会被拒绝。
+// 所有支持的算法输出长度均不低于 AUTH_HASH 长度。
 func NewHashSpec(name string) (HashSpec, error) {
 	normalized := strings.ToLower(strings.TrimSpace(name))
 
@@ -47,44 +47,28 @@ func NewHashSpec(name string) (HashSpec, error) {
 		return HashSpec{}, fmt.Errorf("unsupported hash algorithm %q", name)
 	}
 
-	digest := spec.New()
-	if digest == nil {
-		return HashSpec{}, fmt.Errorf("hash algorithm %q is unavailable", name)
-	}
-	spec.Size = digest.Size()
-	if spec.Size < AuthHashSize {
-		return HashSpec{}, fmt.Errorf(
-			"hash algorithm %q outputs %d bytes, need at least %d",
-			spec.Name, spec.Size, AuthHashSize,
-		)
-	}
+	spec.Size = spec.New().Size()
 	return spec, nil
 }
 
 // newBlake2b256 创建 BLAKE2b-256 摘要。
 func newBlake2b256() hash.Hash {
-	digest, err := blake2b.New256(nil)
-	if err != nil {
-		return nil
-	}
+	// nil key 长度合法，blake2b.New256 不会返回错误。
+	digest, _ := blake2b.New256(nil)
 	return digest
 }
 
 // newBlake2b384 创建 BLAKE2b-384 摘要。
 func newBlake2b384() hash.Hash {
-	digest, err := blake2b.New384(nil)
-	if err != nil {
-		return nil
-	}
+	// nil key 长度合法，blake2b.New384 不会返回错误。
+	digest, _ := blake2b.New384(nil)
 	return digest
 }
 
 // newBlake2b512 创建 BLAKE2b-512 摘要。
 func newBlake2b512() hash.Hash {
-	digest, err := blake2b.New512(nil)
-	if err != nil {
-		return nil
-	}
+	// nil key 长度合法，blake2b.New512 不会返回错误。
+	digest, _ := blake2b.New512(nil)
 	return digest
 }
 

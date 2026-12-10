@@ -1,7 +1,11 @@
 package main
 
-import "fort-tunnel/cmd"
+import (
+	"os"
+
+	"fort-tunnel/cmd"
+)
 
 func main() {
-	cmd.Execute()
+	os.Exit(cmd.Execute())
 }

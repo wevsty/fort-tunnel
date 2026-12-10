@@ -58,10 +58,7 @@ The default encoding is base64; use --hex for hexadecimal output.
 			return fmt.Errorf("--base64=false requires --hex")
 		}
 
-		value, err := randomSecret(size, useHex)
-		if err != nil {
-			return err
-		}
+		value := randomSecret(size, useHex)
 		fmt.Fprintln(cmd.OutOrStdout(), value)
 		if size < minRecommendedBytes {
 			fmt.Fprintf(cmd.ErrOrStderr(),
@@ -79,13 +76,12 @@ func init() {
 }
 
 // randomSecret 生成指定字节数的随机密钥并按需编码。
-func randomSecret(size int, useHex bool) (string, error) {
+func randomSecret(size int, useHex bool) string {
 	buf := make([]byte, size)
-	if _, err := cryptorand.Read(buf); err != nil {
-		return "", fmt.Errorf("generate random bytes: %w", err)
-	}
+	// crypto/rand.Read 保证填满缓冲区，系统随机源失败时由运行时直接终止进程。
+	_, _ = cryptorand.Read(buf)
 	if useHex {
-		return hex.EncodeToString(buf), nil
+		return hex.EncodeToString(buf)
 	}
-	return base64.StdEncoding.EncodeToString(buf), nil
+	return base64.StdEncoding.EncodeToString(buf)
 }

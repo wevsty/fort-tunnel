@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"fort-tunnel/internal/access"
+	"fort-tunnel/internal/asp"
 	"fort-tunnel/internal/auth"
 	"go.yaml.in/yaml/v4"
 )
@@ -110,17 +111,18 @@ type DynamicBlockConfig struct {
 
 // TunnelConfig 对应 YAML 中的 listen 区块。
 type TunnelConfig struct {
-	Listen        string
-	Connect       string
-	Protocol      Protocol
-	HashAlgorithm HashAlgorithm
-	AcceptTime    time.Duration
-	AuthTimeout   time.Duration
-	DialTimeout   time.Duration
-	IdleTimeout   time.Duration
-	Users         []auth.User
-	UsersFile     string
-	TLS           TLSConfig
+	Listen              string
+	Connect             string
+	Protocol            Protocol
+	HashAlgorithm       HashAlgorithm
+	AcceptTime          time.Duration
+	ReplayCacheCapacity int
+	AuthTimeout         time.Duration
+	DialTimeout         time.Duration
+	IdleTimeout         time.Duration
+	Users               []auth.User
+	UsersFile           string
+	TLS                 TLSConfig
 }
 
 // TLSConfig 对应透明 TLS 使用的证书与客户端校验配置。
@@ -148,18 +150,19 @@ type rawConfig struct {
 }
 
 type rawListen struct {
-	Mode          string    `yaml:"mode"`
-	Listen        string    `yaml:"listen"`
-	Connect       string    `yaml:"connect"`
-	Protocol      string    `yaml:"protocol"`
-	HashAlgorithm string    `yaml:"hash_algorithm"`
-	AcceptTime    *int      `yaml:"accept_time"`
-	AuthTimeout   *duration `yaml:"auth_timeout"`
-	DialTimeout   *duration `yaml:"dial_timeout"`
-	IdleTimeout   *duration `yaml:"idle_timeout"`
-	Users         []string  `yaml:"users"`
-	UsersFile     string    `yaml:"users_file"`
-	TLS           rawTLS    `yaml:"tls"`
+	Mode                string    `yaml:"mode"`
+	Listen              string    `yaml:"listen"`
+	Connect             string    `yaml:"connect"`
+	Protocol            string    `yaml:"protocol"`
+	HashAlgorithm       string    `yaml:"hash_algorithm"`
+	AcceptTime          *int      `yaml:"accept_time"`
+	ReplayCacheCapacity *int      `yaml:"replay_cache_capacity"`
+	AuthTimeout         *duration `yaml:"auth_timeout"`
+	DialTimeout         *duration `yaml:"dial_timeout"`
+	IdleTimeout         *duration `yaml:"idle_timeout"`
+	Users               []string  `yaml:"users"`
+	UsersFile           string    `yaml:"users_file"`
+	TLS                 rawTLS    `yaml:"tls"`
 }
 
 type rawTLS struct {
@@ -244,12 +247,13 @@ func Load(path string) (*Config, error) {
 func (raw rawConfig) build(baseDir string) (*Config, error) {
 	cfg := &Config{
 		Tunnel: TunnelConfig{
-			Listen:      strings.TrimSpace(raw.Listen.Listen),
-			Connect:     strings.TrimSpace(raw.Listen.Connect),
-			AcceptTime:  DefaultAcceptTime,
-			AuthTimeout: DefaultAuthTimeout,
-			DialTimeout: DefaultDialTimeout,
-			IdleTimeout: DefaultIdleTimeout,
+			Listen:              strings.TrimSpace(raw.Listen.Listen),
+			Connect:             strings.TrimSpace(raw.Listen.Connect),
+			AcceptTime:          DefaultAcceptTime,
+			ReplayCacheCapacity: asp.DefaultReplayCacheCapacity,
+			AuthTimeout:         DefaultAuthTimeout,
+			DialTimeout:         DefaultDialTimeout,
+			IdleTimeout:         DefaultIdleTimeout,
 		},
 		Log: LogConfig{
 			Level:  DefaultLogLevel,
@@ -282,6 +286,9 @@ func (raw rawConfig) build(baseDir string) (*Config, error) {
 			return nil, fmt.Errorf("accept_time must be positive")
 		}
 		cfg.Tunnel.AcceptTime = time.Duration(*raw.Listen.AcceptTime) * time.Second
+	}
+	if raw.Listen.ReplayCacheCapacity != nil {
+		cfg.Tunnel.ReplayCacheCapacity = *raw.Listen.ReplayCacheCapacity
 	}
 	if raw.Listen.AuthTimeout != nil {
 		cfg.Tunnel.AuthTimeout = raw.Listen.AuthTimeout.value()
@@ -517,6 +524,9 @@ func (c *Config) Validate() error {
 		}
 		if err := validateLimitConfig(c.Limit); err != nil {
 			return err
+		}
+		if c.Tunnel.ReplayCacheCapacity <= 0 {
+			return fmt.Errorf("replay_cache_capacity must be positive")
 		}
 	}
 	if err := validateLog(c.Log); err != nil {

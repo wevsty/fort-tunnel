@@ -3,6 +3,8 @@ package logging
 import (
 	"bytes"
 	"context"
+	"errors"
+	"io"
 	"log/slog"
 	"regexp"
 	"strings"
@@ -187,5 +189,101 @@ func TestParseLevel(t *testing.T) {
 		if got != want {
 			t.Fatalf("ParseLevel(%q) = %v, want %v", value, got, want)
 		}
+	}
+}
+
+// TestNewJSONFormat 检查 JSON 格式日志器可以创建。
+func TestNewJSONFormat(t *testing.T) {
+	logger, err := New("info", "json", false)
+	if err != nil {
+		t.Fatalf("New returned error: %v", err)
+	}
+	if logger == nil {
+		t.Fatal("logger is nil")
+	}
+}
+
+// TestTextHandlerZeroTime 检查零时间记录使用当前时间。
+func TestTextHandlerZeroTime(t *testing.T) {
+	var output bytes.Buffer
+	handler := newTextHandler(&output, nil)
+
+	record := slog.NewRecord(time.Time{}, slog.LevelInfo, "event", 0)
+	if err := handler.Handle(context.Background(), record); err != nil {
+		t.Fatalf("Handle returned error: %v", err)
+	}
+
+	pattern := regexp.MustCompile(`^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} \[INFO\] event\n$`)
+	if !pattern.MatchString(output.String()) {
+		t.Fatalf("unexpected log line: %q", output.String())
+	}
+}
+
+// TestTextHandlerEmptyTransforms 检查空属性与空分组返回原处理器。
+func TestTextHandlerEmptyTransforms(t *testing.T) {
+	handler := newTextHandler(io.Discard, nil)
+	if got := handler.WithAttrs(nil); got != handler {
+		t.Fatal("WithAttrs(nil) should return the original handler")
+	}
+	if got := handler.WithGroup(""); got != handler {
+		t.Fatal("WithGroup(\"\") should return the original handler")
+	}
+}
+
+// TestTextHandlerSkipsEmptyAttrs 检查空属性、空键与嵌套分组。
+func TestTextHandlerSkipsEmptyAttrs(t *testing.T) {
+	var output bytes.Buffer
+	handler := newTextHandler(&output, nil)
+
+	timestamp := time.Date(2026, 12, 10, 1, 2, 3, 0, time.Local)
+	record := slog.NewRecord(timestamp, slog.LevelInfo, "event", 0)
+	record.AddAttrs(
+		slog.Attr{},
+		slog.Attr{Key: "", Value: slog.StringValue("hidden")},
+		slog.Group("", slog.String("inner", "value")),
+		slog.Group("outer", slog.String("leaf", "ok")),
+	)
+	if err := handler.Handle(context.Background(), record); err != nil {
+		t.Fatalf("Handle returned error: %v", err)
+	}
+
+	want := "2026-12-10 01:02:03 [INFO] event: inner=value outer.leaf=ok\n"
+	if output.String() != want {
+		t.Fatalf("unexpected log line:\n got: %q\nwant: %q", output.String(), want)
+	}
+}
+
+// TestFormatTextValueKinds 检查所有属性类型与引号规则。
+func TestFormatTextValueKinds(t *testing.T) {
+	cases := []struct {
+		name  string
+		value slog.Value
+		want  string
+	}{
+		{"int", slog.IntValue(-7), "-7"},
+		{"uint", slog.Uint64Value(7), "7"},
+		{"float", slog.Float64Value(1.5), "1.5"},
+		{"bool", slog.BoolValue(true), "true"},
+		{"duration", slog.DurationValue(1500 * time.Millisecond), "1.5s"},
+		{"time", slog.TimeValue(time.Date(2026, 12, 10, 0, 0, 0, 0, time.UTC)), "2026-12-10T00:00:00Z"},
+		{"any", slog.AnyValue(errors.New("boom")), "boom"},
+	}
+	for _, tc := range cases {
+		if got := formatTextValue(tc.value); got != tc.want {
+			t.Fatalf("%s: formatTextValue = %q, want %q", tc.name, got, tc.want)
+		}
+	}
+
+	if got := formatTextValue(slog.GroupValue(slog.String("a", "b"))); got == "" {
+		t.Fatal("group value should not format to empty string")
+	}
+	if !needsQuoting("") {
+		t.Fatal("empty value should require quoting")
+	}
+	if needsQuoting("plain") {
+		t.Fatal("plain value should not require quoting")
+	}
+	if !needsQuoting("has space") {
+		t.Fatal("value with space should require quoting")
 	}
 }

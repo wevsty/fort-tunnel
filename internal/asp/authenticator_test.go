@@ -226,6 +226,84 @@ func TestAuthenticatorRejectsReplay(t *testing.T) {
 	}
 }
 
+// TestAuthenticatorHonorsReplayCacheCapacity 检查容量上限可在构造时配置。
+func TestAuthenticatorHonorsReplayCacheCapacity(t *testing.T) {
+	spec := mustSpec(t, "sha256")
+	identity := mustIdentity(t, spec, "alice", "alice-secret")
+	registry := mustRegistry(t, spec, []auth.User{{Name: "alice", Secret: "alice-secret"}})
+	now := time.Unix(1700000000, 0)
+
+	authenticator, err := NewAuthenticator(AuthenticatorOptions{
+		Hash:        spec,
+		Registry:    registry,
+		Protocol:    "asp",
+		AcceptTime:  60 * time.Second,
+		Capacity:    1,
+		AuthTimeout: time.Second,
+		Logger:      aspDiscardLogger(),
+		Now: func() time.Time {
+			return now
+		},
+	})
+	if err != nil {
+		t.Fatalf("NewAuthenticator returned error: %v", err)
+	}
+
+	first := makeFrame(spec, identity, testSalt(31), unixSeconds(now))
+	second := makeFrame(spec, identity, testSalt(32), unixSeconds(now))
+	if err := runHandshake(t, authenticator, first); err != nil {
+		t.Fatalf("first handshake returned error: %v", err)
+	}
+	if err := runHandshake(t, authenticator, second); err != nil {
+		t.Fatalf("second handshake returned error: %v", err)
+	}
+	// 容量为 1 时 first 已被淘汰，因此可以再次通过。
+	if err := runHandshake(t, authenticator, first); err != nil {
+		t.Fatalf("evicted salt should be accepted again: %v", err)
+	}
+}
+
+// TestAuthenticatorLogsReplayAttack 检查重放被拒绝时输出明确的攻击原因字段。
+func TestAuthenticatorLogsReplayAttack(t *testing.T) {
+	spec := mustSpec(t, "blake2b-256")
+	identity := mustIdentity(t, spec, "alice", "alice-secret")
+	registry := mustRegistry(t, spec, []auth.User{{Name: "alice", Secret: "alice-secret"}})
+	now := time.Unix(1700000000, 0)
+
+	var output bytes.Buffer
+	logger := slog.New(slog.NewJSONHandler(&output, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	authenticator, err := NewAuthenticator(AuthenticatorOptions{
+		Hash:        spec,
+		Registry:    registry,
+		Protocol:    "asp",
+		AcceptTime:  60 * time.Second,
+		AuthTimeout: time.Second,
+		Logger:      logger,
+		Now: func() time.Time {
+			return now
+		},
+	})
+	if err != nil {
+		t.Fatalf("NewAuthenticator returned error: %v", err)
+	}
+
+	frame := makeFrame(spec, identity, testSalt(21), unixSeconds(now))
+	if err := runHandshake(t, authenticator, frame); err != nil {
+		t.Fatalf("first handshake returned error: %v", err)
+	}
+	if err := runHandshake(t, authenticator, frame); !errors.Is(err, ErrReplay) {
+		t.Fatalf("second handshake error = %v, want ErrReplay", err)
+	}
+
+	record := decodeLastLogRecord(t, output.String())
+	if record["msg"] != "asp authentication failure" {
+		t.Fatalf("msg = %v", record["msg"])
+	}
+	if record["reason"] != "replay_attack" {
+		t.Fatalf("reason = %v, want replay_attack", record["reason"])
+	}
+}
+
 // TestAuthenticatorRejectsShortFrame 检查不足 112 字节的认证帧。
 func TestAuthenticatorRejectsShortFrame(t *testing.T) {
 	spec := mustSpec(t, "blake2b-256")

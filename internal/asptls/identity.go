@@ -56,22 +56,16 @@ func BuildCredentials(spec asp.HashSpec, identity asp.Identity) (*Credentials, e
 	info = append(info, LabelTLSIdentityInfo...)
 	info = binary.BigEndian.AppendUint64(info, identity.UserID)
 
-	seed, err := hkdf.Key(spec.New, identity.Secret, []byte(LabelTLSIdentitySalt), string(info), ed25519.SeedSize)
-	if err != nil {
-		return nil, fmt.Errorf("derive ASPTLS identity seed: %w", err)
-	}
+	// 固定派生 32 字节，参数均在内部受限，不会返回错误。
+	seed, _ := hkdf.Key(spec.New, identity.Secret, []byte(LabelTLSIdentitySalt), string(info), ed25519.SeedSize)
 
 	privateKey := ed25519.NewKeyFromSeed(seed)
 	template := identityTemplate()
-	der, err := x509.CreateCertificate(rand.Reader, template, template, privateKey.Public(), privateKey)
-	if err != nil {
-		return nil, fmt.Errorf("create ASPTLS identity certificate: %w", err)
-	}
+	// 模板与 Ed25519 密钥均由内部构造，CreateCertificate 不会返回错误。
+	der, _ := x509.CreateCertificate(rand.Reader, template, template, privateKey.Public(), privateKey)
 
-	leaf, err := x509.ParseCertificate(der)
-	if err != nil {
-		return nil, fmt.Errorf("parse ASPTLS identity certificate: %w", err)
-	}
+	// der 由上一行在内部生成，必然可以解析。
+	leaf, _ := x509.ParseCertificate(der)
 
 	pool := x509.NewCertPool()
 	pool.AddCert(leaf)

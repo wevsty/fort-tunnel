@@ -19,7 +19,7 @@ import (
 
 // StaticClientOptions 配置透明 TLS 客户端。
 type StaticClientOptions struct {
-	BaseDialer           *net.Dialer
+	BaseDialer           tunnel.ConnDialer
 	CAFile               string
 	ServerName           string
 	InsecureSkipVerify   bool
@@ -31,7 +31,7 @@ type StaticClientOptions struct {
 
 // StaticClient 连接透明 TLS 服务端，并把解密后的连接交给转发层。
 type StaticClient struct {
-	baseDialer  *net.Dialer
+	baseDialer  tunnel.ConnDialer
 	config      *tls.Config
 	authTimeout time.Duration
 }

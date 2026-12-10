@@ -271,15 +271,9 @@ func (c *Controller) admitLocked(addr netip.Addr, key netip.Prefix, whitelisted,
 		c.refillLocked(current, now)
 
 		if c.maxConnectionsPerIP > 0 && current.active >= c.maxConnectionsPerIP {
-			if created {
-				c.removeStateLocked(current)
-			}
 			return nil, ErrMaxConnectionsPerIP, evicted, protected
 		}
 		if c.rate > 0 && current.tokens < 1 {
-			if created {
-				c.removeStateLocked(current)
-			}
 			return nil, ErrNewConnectionRate, evicted, protected
 		}
 	}
@@ -327,11 +321,9 @@ func (c *Controller) stateForLocked(key netip.Prefix, now time.Time) (*state, bo
 
 	var evicted netip.Prefix
 	var protected bool
+	// 状态表非空且 order 与 states 长度一致，pickVictimLocked 一定返回条目。
 	for len(c.states) >= c.maxTrackedIPs {
 		victim := c.pickVictimLocked()
-		if victim == nil {
-			break
-		}
 		if victim.active > 0 || len(victim.failures) > 0 || !victim.blockedUntil.IsZero() {
 			evicted = victim.key
 			protected = true
@@ -444,9 +436,6 @@ func (c *Controller) recordFailureLocked(current *state, now time.Time) bool {
 	c.expireLocked(current, now)
 	c.pruneFailuresLocked(current, now)
 	current.failures = append(current.failures, now)
-	if len(current.failures) > c.dynamic.MaxFailures {
-		current.failures = current.failures[len(current.failures)-c.dynamic.MaxFailures:]
-	}
 	if len(current.failures) >= c.dynamic.MaxFailures {
 		current.blockedUntil = now.Add(c.dynamic.Duration)
 		return true

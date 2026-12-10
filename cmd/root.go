@@ -25,6 +25,12 @@ import (
 // minSecretBytes 是启动时触发弱密钥警告的最小长度。
 const minSecretBytes = 32
 
+// 构造器变量便于测试注入失败路径，同时保留 fail-closed 的错误处理。
+var (
+	newASPTLSServer = asptls.NewServer
+	newASPTLSClient = asptls.NewClient
+)
+
 // rootCmd 是程序入口；run 子命令负责启动隧道。
 var rootCmd = &cobra.Command{
 	Use:   "fort-tunnel",
@@ -44,15 +50,16 @@ fort-tunnel --version
 	SilenceErrors: true,
 }
 
-// Execute 执行根命令并处理返回错误。
-func Execute() {
+// Execute 执行根命令并返回进程退出码。
+func Execute() int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
 	if err := rootCmd.ExecuteContext(ctx); err != nil {
 		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
+		return 1
 	}
+	return 0
 }
 
 func init() {
@@ -61,7 +68,15 @@ func init() {
 	rootCmd.SetVersionTemplate("fort-tunnel {{.Version}}\n")
 }
 
+// listenFunc 与 serveFunc 抽象网络入口，便于测试注入失败路径。
+type listenFunc func(ctx context.Context, address string) (tunnel.ConnListener, error)
+type serveFunc func(ctx context.Context, options tunnel.ServeOptions) error
+
 func run(ctx context.Context) error {
+	return runWith(ctx, tunnel.Listen, tunnel.Serve)
+}
+
+func runWith(ctx context.Context, listen listenFunc, serve serveFunc) error {
 	if configPath == "" {
 		return fmt.Errorf("--config is required")
 	}
@@ -70,15 +85,14 @@ func run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if err := cfg.Validate(); err != nil {
-		return err
-	}
-	mode := cfg.Mode
-
 	logger, err := logging.New(cfg.Log.Level, cfg.Log.Format, debug)
 	if err != nil {
 		return err
 	}
+	if err := cfg.Validate(); err != nil {
+		return err
+	}
+	mode := cfg.Mode
 
 	logger.InfoContext(ctx, "configuration loaded",
 		"mode", string(mode),
@@ -108,7 +122,7 @@ func run(ctx context.Context) error {
 		}
 	}
 
-	listener, err := tunnel.Listen(ctx, cfg.Tunnel.Listen)
+	listener, err := listen(ctx, cfg.Tunnel.Listen)
 	if err != nil {
 		return err
 	}
@@ -120,7 +134,7 @@ func run(ctx context.Context) error {
 		"protocol", string(cfg.Tunnel.Protocol),
 	)
 
-	if err := tunnel.Serve(ctx, tunnel.ServeOptions{
+	if err := serve(ctx, tunnel.ServeOptions{
 		Listener:               listener,
 		Dialer:                 dialer,
 		Target:                 cfg.Tunnel.Connect,
@@ -158,6 +172,7 @@ func buildConnectors(cfg *config.Config, mode config.Mode, logger *slog.Logger) 
 				Registry:    registry,
 				Protocol:    "asp",
 				AcceptTime:  cfg.Tunnel.AcceptTime,
+				Capacity:    cfg.Tunnel.ReplayCacheCapacity,
 				AuthTimeout: cfg.Tunnel.AuthTimeout,
 				Logger:      logger,
 			})
@@ -199,13 +214,14 @@ func buildConnectors(cfg *config.Config, mode config.Mode, logger *slog.Logger) 
 				Registry:    registry,
 				Protocol:    "asptls",
 				AcceptTime:  cfg.Tunnel.AcceptTime,
+				Capacity:    cfg.Tunnel.ReplayCacheCapacity,
 				AuthTimeout: cfg.Tunnel.AuthTimeout,
 				Logger:      logger,
 			})
 			if err != nil {
 				return nil, nil, err
 			}
-			server, err := asptls.NewServer(asptls.ServerOptions{
+			server, err := newASPTLSServer(asptls.ServerOptions{
 				Authenticator: authenticator,
 				Spec:          spec,
 				AuthTimeout:   cfg.Tunnel.AuthTimeout,
@@ -232,7 +248,7 @@ func buildConnectors(cfg *config.Config, mode config.Mode, logger *slog.Logger) 
 		if err != nil {
 			return nil, nil, err
 		}
-		client, err := asptls.NewClient(asptls.ClientOptions{
+		client, err := newASPTLSClient(asptls.ClientOptions{
 			BaseDialer:  aspDialer,
 			Spec:        spec,
 			Identity:    identity,

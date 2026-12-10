@@ -10,6 +10,8 @@ import (
 	"net"
 	"net/netip"
 	"time"
+
+	"fort-tunnel/internal/ttlcache"
 )
 
 const (
@@ -19,7 +21,7 @@ const (
 	reasonUnknownUser     = "unknown_user"
 	reasonBadMAC          = "bad_mac"
 	reasonTimestamp       = "timestamp_out_of_window"
-	reasonReplay          = "replay"
+	reasonReplayAttack    = "replay_attack"
 )
 
 // ErrAuthentication 表示 ASP 服务端认证失败。
@@ -31,6 +33,7 @@ type AuthenticatorOptions struct {
 	Registry    *Registry
 	Protocol    string
 	AcceptTime  time.Duration
+	Capacity    int
 	AuthTimeout time.Duration
 	Logger      *slog.Logger
 	Now         func() time.Time
@@ -45,7 +48,7 @@ type Authenticator struct {
 	authTimeout time.Duration
 	logger      *slog.Logger
 	now         func() time.Time
-	replay      *replayCache
+	replayCache *ttlcache.Cache[[SaltSize]byte, struct{}]
 }
 
 // NewAuthenticator 创建服务端认证器。
@@ -74,6 +77,22 @@ func NewAuthenticator(options AuthenticatorOptions) (*Authenticator, error) {
 		options.Now = time.Now
 	}
 
+	// 未显式配置容量时使用默认值，保持直接调用本包时的兼容行为。
+	capacity := options.Capacity
+	if capacity <= 0 {
+		capacity = DefaultReplayCacheCapacity
+	}
+
+	replayCache, err := ttlcache.New[[SaltSize]byte, struct{}](ttlcache.Options{
+		TTL:      replayTTLMultiplier * options.AcceptTime,
+		Capacity: capacity,
+		Now:      options.Now,
+	})
+	if err != nil {
+		// AcceptTime 已校验为正数，TTL 不会非法；保留该分支防止上游校验被移除。
+		return nil, fmt.Errorf("create replay cache: %w", err)
+	}
+
 	return &Authenticator{
 		hash:        options.Hash,
 		registry:    options.Registry,
@@ -82,7 +101,7 @@ func NewAuthenticator(options AuthenticatorOptions) (*Authenticator, error) {
 		authTimeout: options.AuthTimeout,
 		logger:      options.Logger,
 		now:         options.Now,
-		replay:      newReplayCache(replayTTLMultiplier*options.AcceptTime, DefaultReplayCapacity),
+		replayCache: replayCache,
 	}, nil
 }
 
@@ -121,11 +140,7 @@ func (a *Authenticator) HandshakeIdentity(ctx context.Context, conn net.Conn) (n
 		return nil, Identity{}, fmt.Errorf("%w: %s", ErrAuthentication, reason)
 	}
 
-	frame, err := parseDataFrame(raw[:])
-	if err != nil {
-		a.logFailure(ctx, conn, reasonFrameIncomplete)
-		return nil, Identity{}, fmt.Errorf("%w: %v", ErrAuthentication, err)
-	}
+	frame := decodeDataFrame(raw)
 
 	identity, ok := a.registry.Lookup(frame.userID)
 	if !ok {
@@ -146,9 +161,9 @@ func (a *Authenticator) HandshakeIdentity(ctx context.Context, conn net.Conn) (n
 		return nil, Identity{}, fmt.Errorf("%w: %s", ErrAuthentication, reasonTimestamp)
 	}
 
-	if err := a.replay.checkAndAdd(frame.salt, now); err != nil {
-		a.logFailure(ctx, conn, reasonReplay)
-		return nil, Identity{}, fmt.Errorf("%w: %w", ErrAuthentication, err)
+	if !a.replayCache.AddIfAbsent(frame.salt, struct{}{}) {
+		a.logFailure(ctx, conn, reasonReplayAttack)
+		return nil, Identity{}, fmt.Errorf("%w: %w", ErrAuthentication, ErrReplay)
 	}
 
 	if err := conn.SetReadDeadline(time.Time{}); err != nil {

@@ -153,6 +153,7 @@ func TestNewAuthenticatorValidation(t *testing.T) {
 		{"nil registry", func(o *AuthenticatorOptions) { o.Registry = nil }},
 		{"invalid protocol", func(o *AuthenticatorOptions) { o.Protocol = "tls" }},
 		{"zero accept time", func(o *AuthenticatorOptions) { o.AcceptTime = 0 }},
+		{"overflowing accept time", func(o *AuthenticatorOptions) { o.AcceptTime = time.Duration(1) << 62 }},
 		{"zero auth timeout", func(o *AuthenticatorOptions) { o.AuthTimeout = 0 }},
 	}
 	for _, tc := range cases {
@@ -288,25 +289,6 @@ func TestNewRegistryPropagatesIdentityError(t *testing.T) {
 	spec := mustSpec(t, "blake2b-256")
 	if _, err := NewRegistry(spec, []auth.User{{Name: "", Secret: "alice-secret"}}); err == nil {
 		t.Fatal("expected identity error")
-	}
-}
-
-// TestNewReplayCacheClampsCapacity 检查容量小于 1 时按 1 处理。
-func TestNewReplayCacheClampsCapacity(t *testing.T) {
-	cache := newReplayCache(time.Minute, 0)
-	if cache.capacity != 1 {
-		t.Fatalf("capacity = %d, want 1", cache.capacity)
-	}
-
-	now := time.Now()
-	if err := cache.checkAndAdd(testSalt(1), now); err != nil {
-		t.Fatalf("checkAndAdd returned error: %v", err)
-	}
-	if err := cache.checkAndAdd(testSalt(2), now); err != nil {
-		t.Fatalf("checkAndAdd returned error: %v", err)
-	}
-	if err := cache.checkAndAdd(testSalt(1), now); err != nil {
-		t.Fatalf("oldest entry should have been evicted: %v", err)
 	}
 }
 

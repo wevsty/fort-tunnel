@@ -8,6 +8,7 @@ import (
 	"crypto/x509"
 	"encoding/hex"
 	"encoding/pem"
+	"errors"
 	"io"
 	"log/slog"
 	"net"
@@ -291,5 +292,82 @@ func TestStaticClientInsecureWarning(t *testing.T) {
 	}
 	if !strings.Contains(output.String(), "TLS certificate verification disabled") {
 		t.Fatalf("missing warning: %s", output.String())
+	}
+}
+
+// wrapDialer 在真实拨号结果上包装一层连接。
+type wrapDialer struct {
+	base *net.Dialer
+	wrap func(net.Conn) net.Conn
+}
+
+// DialContext 拨号并包装连接。
+func (d wrapDialer) DialContext(ctx context.Context, network, address string) (net.Conn, error) {
+	conn, err := d.base.DialContext(ctx, network, address)
+	if err != nil {
+		return nil, err
+	}
+	return d.wrap(conn), nil
+}
+
+// TestStaticClientSetDeadlineError 检查握手期限设置失败。
+func TestStaticClientSetDeadlineError(t *testing.T) {
+	client, err := NewStaticClient(StaticClientOptions{
+		BaseDialer:  fakeDialer{conn: &fakeConn{setDeadlineErr: errors.New("set failed")}},
+		ServerName:  "transparent.test",
+		AuthTimeout: time.Second,
+		Logger:      discardLogger(),
+	})
+	if err != nil {
+		t.Fatalf("NewStaticClient returned error: %v", err)
+	}
+
+	if _, err := client.DialContext(context.Background(), "tcp", "127.0.0.1:1"); err == nil ||
+		!strings.Contains(err.Error(), "set TLS handshake deadline") {
+		t.Fatalf("error = %v", err)
+	}
+}
+
+// TestStaticClientClearDeadlineError 检查握手成功后清除期限失败。
+func TestStaticClientClearDeadlineError(t *testing.T) {
+	certFile, keyFile, _ := writeTestCertificate(t)
+	address := startStaticTLSBackend(t, certFile, keyFile)
+
+	client, err := NewStaticClient(StaticClientOptions{
+		BaseDialer: wrapDialer{
+			base: &net.Dialer{Timeout: 2 * time.Second},
+			wrap: func(conn net.Conn) net.Conn {
+				return &deadlineErrorConn{Conn: conn, failAt: 2}
+			},
+		},
+		ServerName: "transparent.test",
+		// #nosec G402 -- 测试连接自签证书服务端，跳过证书校验。
+		InsecureSkipVerify: true,
+		AuthTimeout:        2 * time.Second,
+		Logger:             discardLogger(),
+	})
+	if err != nil {
+		t.Fatalf("NewStaticClient returned error: %v", err)
+	}
+
+	if _, err := client.DialContext(context.Background(), "tcp", address); err == nil ||
+		!strings.Contains(err.Error(), "clear TLS handshake deadline") {
+		t.Fatalf("error = %v", err)
+	}
+}
+
+// TestStaticClientAddressWithoutPort 检查地址缺少端口时回退为整串主机名。
+func TestStaticClientAddressWithoutPort(t *testing.T) {
+	client, err := NewStaticClient(StaticClientOptions{
+		BaseDialer:  fakeDialer{conn: &fakeConn{}},
+		AuthTimeout: 100 * time.Millisecond,
+		Logger:      discardLogger(),
+	})
+	if err != nil {
+		t.Fatalf("NewStaticClient returned error: %v", err)
+	}
+
+	if _, err := client.DialContext(context.Background(), "tcp", "transparent.test"); err == nil {
+		t.Fatal("expected handshake error")
 	}
 }
