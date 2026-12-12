@@ -43,7 +43,8 @@ $ldflags = "-X fort-tunnel/internal/version.Version=$Version -X fort-tunnel/inte
 
 Push-Location $repoRoot
 try {
-    & go build -trimpath -ldflags $ldflags -o $outputPath .
+    # -s -w 去掉符号表与 DWARF 调试信息，可减小约 30% 体积；Go 运行时回溯不依赖 DWARF。
+    & go build -trimpath -ldflags "-s -w $ldflags" -o $outputPath .
     if ($LASTEXITCODE -ne 0) {
         throw "go build failed with exit code $LASTEXITCODE"
     }

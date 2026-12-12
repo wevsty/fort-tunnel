@@ -82,8 +82,9 @@ jobs:
           else
             binary="fort-tunnel"
           fi
+          # -s -w 去掉符号表与 DWARF 调试信息，可减小约 30% 体积；Go 运行时回溯不依赖 DWARF。
           CGO_ENABLED=0 GOOS="${GOOS}" GOARCH="${GOARCH}" \
-            go build -trimpath -buildvcs=false -ldflags "${LDFLAGS}" -o "dist/${binary}" .
+            go build -trimpath -buildvcs=false -ldflags "-s -w ${LDFLAGS}" -o "dist/${binary}" .
 
       - name: Package
         shell: bash
