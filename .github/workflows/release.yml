@@ -12,28 +12,13 @@ env:
   GOFLAGS: -mod=readonly
 
 jobs:
-  test:
-    name: Test
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-
-      - name: Set up Go
-        uses: actions/setup-go@v7
-        with:
-          go-version-file: go.mod
-          cache: true
-
-      - name: Run tests
-        run: go test -race ./...
-
-      - name: Run vet
-        run: go vet ./...
+  ci:
+    name: CI
+    uses: ./.github/workflows/ci.yml
 
   build:
     name: Build ${{ matrix.goos }}/${{ matrix.goarch }}
-    needs: test
+    needs: ci
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
