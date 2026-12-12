@@ -42,7 +42,7 @@ local application → fort-tunnel (client mode) → fort-tunnel (server mode) �
 
 ## Building
 
-Go 1.27.4 or a later compatible version is required.
+Go 1.27.5 or a later compatible version is required.
 
 ```bash
 go build ./...
