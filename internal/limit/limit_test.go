@@ -457,10 +457,8 @@ func TestMaxTrackedIPsFIFO(t *testing.T) {
 	options.MaxTrackedIPs = 2
 	controller := newController(t, options)
 
-	tickets := make([]tunnel.AdmissionTicket, 0, 3)
 	for _, ip := range []string{"192.0.2.1", "192.0.2.2", "192.0.2.3"} {
 		ticket := mustAdmit(t, controller, ip, false)
-		tickets = append(tickets, ticket)
 		ticket.Close()
 	}
 	if len(controller.states) != 2 {

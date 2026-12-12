@@ -31,18 +31,6 @@ type errorReader struct {
 // Read 返回预设错误。
 func (r errorReader) Read([]byte) (int, error) { return 0, r.err }
 
-// timeoutError 模拟超时错误。
-type timeoutError struct{}
-
-// Error 返回错误文本。
-func (timeoutError) Error() string { return "i/o timeout" }
-
-// Timeout 报告为超时。
-func (timeoutError) Timeout() bool { return true }
-
-// Temporary 报告为可重试错误。
-func (timeoutError) Temporary() bool { return true }
-
 // fakeConn 是支持注入读、写与期限错误的 net.Conn。
 type fakeConn struct {
 	remote          net.Addr

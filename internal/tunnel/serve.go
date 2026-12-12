@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net"
 	"sync"
+	"syscall"
 	"time"
 
 	"fort-tunnel/internal/proxy"
@@ -14,6 +15,13 @@ import (
 
 // networkTCP 是当前阶段唯一支持的传输网络。
 const networkTCP = "tcp"
+
+const (
+	// acceptBackoffMin 是 Accept 临时错误的最小重试间隔。
+	acceptBackoffMin = 50 * time.Millisecond
+	// acceptBackoffMax 是 Accept 临时错误的最大重试间隔。
+	acceptBackoffMax = time.Second
+)
 
 // TCPDialer 是纯 TCP 拨号器，实现 ConnDialer。
 // Timeout 为 0 时只依赖 ctx 控制拨号超时。
@@ -83,15 +91,29 @@ func Serve(ctx context.Context, options ServeOptions) error {
 
 	var wg sync.WaitGroup
 	var acceptErr error
+	var backoff time.Duration
 	for {
 		conn, err := options.Listener.Accept()
 		if err != nil {
 			if serveCtx.Err() != nil {
 				break
 			}
+			// 文件描述符或内存暂时耗尽时退避重试，避免洪水把进程直接打死。
+			if isTemporaryAcceptError(err) {
+				backoff = nextAcceptBackoff(backoff)
+				logger.WarnContext(serveCtx, "accept failed; retrying",
+					"reason", err,
+					"backoff", backoff,
+				)
+				if !waitForRetry(serveCtx, backoff) {
+					break
+				}
+				continue
+			}
 			acceptErr = fmt.Errorf("accept on %q: %w", options.Listener.Addr().String(), err)
 			break
 		}
+		backoff = 0
 
 		wg.Add(1)
 		go func(conn net.Conn) {
@@ -109,6 +131,16 @@ func Serve(ctx context.Context, options ServeOptions) error {
 
 // handle 在独立协程中完成单个连接的准入、可选握手、后端拨号与双向转发。
 func handle(ctx context.Context, conn net.Conn, options ServeOptions, logger *slog.Logger) {
+	// 单个连接的 panic 不得终止整个进程；不输出堆栈，避免参数中的秘密进入日志。
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			logger.ErrorContext(ctx, "connection handler panic",
+				"remote", remoteAddress(conn),
+				"panic", recovered,
+			)
+		}
+	}()
+
 	current := conn
 	defer func() {
 		_ = current.Close()
@@ -191,4 +223,38 @@ func remoteAddress(conn net.Conn) string {
 		return ""
 	}
 	return conn.RemoteAddr().String()
+}
+
+// isTemporaryAcceptError 判断 Accept 错误是否可以通过退避重试恢复。
+// 典型场景是文件描述符、缓冲区或内存暂时耗尽，这类错误不应终止整个服务。
+func isTemporaryAcceptError(err error) bool {
+	return errors.Is(err, syscall.EMFILE) ||
+		errors.Is(err, syscall.ENFILE) ||
+		errors.Is(err, syscall.ENOBUFS) ||
+		errors.Is(err, syscall.ENOMEM) ||
+		errors.Is(err, syscall.ECONNABORTED)
+}
+
+// nextAcceptBackoff 返回下一次重试间隔，按指数增长并封顶。
+func nextAcceptBackoff(current time.Duration) time.Duration {
+	if current <= 0 {
+		return acceptBackoffMin
+	}
+	next := current * 2
+	if next > acceptBackoffMax {
+		return acceptBackoffMax
+	}
+	return next
+}
+
+// waitForRetry 等待退避时间；ctx 结束时返回 false。
+func waitForRetry(ctx context.Context, delay time.Duration) bool {
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+		return true
+	case <-ctx.Done():
+		return false
+	}
 }

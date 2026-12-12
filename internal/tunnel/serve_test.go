@@ -1,11 +1,15 @@
 package tunnel
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
+	"log/slog"
 	"net"
+	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -286,5 +290,210 @@ func TestRemoteAddress(t *testing.T) {
 	}
 	if got := remoteAddress(nilRemoteConn{Conn: serverConn}); got != "" {
 		t.Fatalf("remoteAddress(nilRemote) = %q, want empty", got)
+	}
+}
+
+// blockingLogHandler 在收到指定消息时阻塞，便于测试退避期间的取消。
+type blockingLogHandler struct {
+	slog.Handler
+	message string
+	entered chan struct{}
+	release chan struct{}
+}
+
+// Handle 在匹配消息时等待测试放行，其余记录交给底层处理器。
+func (h *blockingLogHandler) Handle(ctx context.Context, record slog.Record) error {
+	if record.Message == h.message {
+		close(h.entered)
+		<-h.release
+	}
+	return h.Handler.Handle(ctx, record)
+}
+
+// retryAcceptListener 第一次返回临时错误，第二次阻塞到 Close。
+type retryAcceptListener struct {
+	mu       sync.Mutex
+	calls    int
+	retried  chan struct{}
+	closed   chan struct{}
+	closeOne sync.Once
+}
+
+// Accept 第一次返回 EMFILE，之后阻塞直到被关闭。
+func (l *retryAcceptListener) Accept() (net.Conn, error) {
+	l.mu.Lock()
+	l.calls++
+	call := l.calls
+	l.mu.Unlock()
+
+	if call == 1 {
+		return nil, &net.OpError{Op: "accept", Err: syscall.EMFILE}
+	}
+	if call == 2 {
+		close(l.retried)
+	}
+	<-l.closed
+	return nil, net.ErrClosed
+}
+
+// Close 唤醒阻塞的 Accept。
+func (l *retryAcceptListener) Close() error {
+	l.closeOne.Do(func() { close(l.closed) })
+	return nil
+}
+
+// Addr 返回固定地址。
+func (l *retryAcceptListener) Addr() net.Addr { return stubAddr("retry:1") }
+
+// TestServeRetriesTemporaryAcceptError 检查临时 Accept 错误会退避后重试。
+func TestServeRetriesTemporaryAcceptError(t *testing.T) {
+	listener := &retryAcceptListener{
+		retried: make(chan struct{}),
+		closed:  make(chan struct{}),
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	done := make(chan error, 1)
+	go func() {
+		done <- Serve(ctx, ServeOptions{
+			Listener: listener,
+			Dialer:   TCPDialer{},
+			Logger:   discardLogger(),
+		})
+	}()
+
+	select {
+	case <-listener.retried:
+	case <-time.After(2 * time.Second):
+		t.Fatal("Serve did not retry after temporary accept error")
+	}
+
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("Serve returned error: %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("Serve did not stop")
+	}
+}
+
+// TestServeStopsDuringBackoff 检查退避等待期间取消能及时退出。
+func TestServeStopsDuringBackoff(t *testing.T) {
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	logger := slog.New(&blockingLogHandler{
+		Handler: slog.NewTextHandler(io.Discard, nil),
+		message: "accept failed; retrying",
+		entered: entered,
+		release: release,
+	})
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	done := make(chan error, 1)
+	go func() {
+		done <- Serve(ctx, ServeOptions{
+			Listener: errorListener{err: &net.OpError{Op: "accept", Err: syscall.EMFILE}},
+			Dialer:   TCPDialer{},
+			Logger:   logger,
+		})
+	}()
+
+	select {
+	case <-entered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("Serve did not enter backoff")
+	}
+
+	cancel()
+	close(release)
+
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("Serve returned error: %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("Serve did not stop during backoff")
+	}
+}
+
+// TestIsTemporaryAcceptError 检查临时错误识别。
+func TestIsTemporaryAcceptError(t *testing.T) {
+	if !isTemporaryAcceptError(&net.OpError{Op: "accept", Err: syscall.EMFILE}) {
+		t.Fatal("EMFILE should be temporary")
+	}
+	if !isTemporaryAcceptError(syscall.ENFILE) {
+		t.Fatal("ENFILE should be temporary")
+	}
+	if isTemporaryAcceptError(errors.New("accept failed")) {
+		t.Fatal("plain error should not be temporary")
+	}
+}
+
+// TestNextAcceptBackoff 检查指数退避与封顶。
+func TestNextAcceptBackoff(t *testing.T) {
+	cases := []struct {
+		name string
+		in   time.Duration
+		want time.Duration
+	}{
+		{"zero", 0, acceptBackoffMin},
+		{"negative", -time.Second, acceptBackoffMin},
+		{"double", acceptBackoffMin, 2 * acceptBackoffMin},
+		{"reach max", acceptBackoffMax / 2, acceptBackoffMax},
+		{"cap", acceptBackoffMax, acceptBackoffMax},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := nextAcceptBackoff(tc.in); got != tc.want {
+				t.Fatalf("nextAcceptBackoff(%v) = %v, want %v", tc.in, got, tc.want)
+			}
+		})
+	}
+}
+
+// TestWaitForRetry 检查等待结果。
+func TestWaitForRetry(t *testing.T) {
+	if !waitForRetry(context.Background(), time.Millisecond) {
+		t.Fatal("waitForRetry should return true after timer")
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if waitForRetry(ctx, time.Hour) {
+		t.Fatal("waitForRetry should return false after cancellation")
+	}
+}
+
+// TestHandleRecoversPanic 检查连接协程 panic 被隔离并记录。
+func TestHandleRecoversPanic(t *testing.T) {
+	serverConn, clientConn := net.Pipe()
+	defer clientConn.Close()
+
+	var output bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&output, nil))
+	options := ServeOptions{
+		Handshaker: handshakeFunc(func(context.Context, net.Conn) (net.Conn, error) {
+			panic("boom")
+		}),
+		Dialer: dialFunc(func(context.Context, string, string) (net.Conn, error) {
+			return nil, errors.New("should not dial")
+		}),
+		Logger: logger,
+	}
+
+	handle(context.Background(), serverConn, options, logger)
+
+	logged := output.String()
+	if !strings.Contains(logged, "connection handler panic") {
+		t.Fatalf("missing panic log: %s", logged)
+	}
+	if !strings.Contains(logged, "boom") {
+		t.Fatalf("missing panic value: %s", logged)
 	}
 }

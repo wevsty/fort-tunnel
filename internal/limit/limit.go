@@ -228,7 +228,7 @@ func (c *Controller) Admit(remote net.Addr, expectAuth bool) (tunnel.AdmissionTi
 	now := c.now()
 
 	c.mu.Lock()
-	admission, admitErr, evicted, protected := c.admitLocked(addr, key, whitelisted, expectAuth, now)
+	admission, evicted, protected, admitErr := c.admitLocked(addr, key, whitelisted, expectAuth, now)
 	c.mu.Unlock()
 
 	if protected {
@@ -245,21 +245,21 @@ func (c *Controller) Admit(remote net.Addr, expectAuth bool) (tunnel.AdmissionTi
 }
 
 // admitLocked 在持锁状态下完成全部检查与计数提交。
-func (c *Controller) admitLocked(addr netip.Addr, key netip.Prefix, whitelisted, expectAuth bool, now time.Time) (*ticket, error, netip.Prefix, bool) {
+func (c *Controller) admitLocked(addr netip.Addr, key netip.Prefix, whitelisted, expectAuth bool, now time.Time) (*ticket, netip.Prefix, bool, error) {
 	if !whitelisted {
 		if c.blacklist != nil && c.blacklist.Contains(addr) {
-			return nil, ErrBlacklisted, netip.Prefix{}, false
+			return nil, netip.Prefix{}, false, ErrBlacklisted
 		}
 		if existing := c.states[key]; existing != nil {
 			c.expireLocked(existing, now)
 			if now.Before(existing.blockedUntil) {
-				return nil, ErrBlocked, netip.Prefix{}, false
+				return nil, netip.Prefix{}, false, ErrBlocked
 			}
 		}
 	}
 
 	if c.maxConnections > 0 && c.active >= c.maxConnections {
-		return nil, ErrMaxConnections, netip.Prefix{}, false
+		return nil, netip.Prefix{}, false, ErrMaxConnections
 	}
 
 	var current *state
@@ -271,10 +271,10 @@ func (c *Controller) admitLocked(addr netip.Addr, key netip.Prefix, whitelisted,
 		c.refillLocked(current, now)
 
 		if c.maxConnectionsPerIP > 0 && current.active >= c.maxConnectionsPerIP {
-			return nil, ErrMaxConnectionsPerIP, evicted, protected
+			return nil, evicted, protected, ErrMaxConnectionsPerIP
 		}
 		if c.rate > 0 && current.tokens < 1 {
-			return nil, ErrNewConnectionRate, evicted, protected
+			return nil, evicted, protected, ErrNewConnectionRate
 		}
 	}
 
@@ -282,7 +282,7 @@ func (c *Controller) admitLocked(addr netip.Addr, key netip.Prefix, whitelisted,
 		if created && current != nil {
 			c.removeStateLocked(current)
 		}
-		return nil, ErrMaxPendingAuth, evicted, protected
+		return nil, evicted, protected, ErrMaxPendingAuth
 	}
 
 	c.active++
@@ -306,7 +306,7 @@ func (c *Controller) admitLocked(addr netip.Addr, key netip.Prefix, whitelisted,
 			current.tokens--
 		}
 	}
-	return admission, nil, evicted, protected
+	return admission, evicted, protected, nil
 }
 
 // stateForLocked 查找或创建状态条目，必要时执行清理与 FIFO 淘汰。
