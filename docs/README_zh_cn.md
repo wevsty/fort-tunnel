@@ -49,6 +49,25 @@ go build ./...
 go test ./...
 ```
 
+### 代码测试覆盖率
+
+```bash
+$ go test ./... -cover
+        fort-tunnel             coverage: 0.0% of statements
+ok      fort-tunnel/cmd (cached)        coverage: 100.0% of statements
+ok      fort-tunnel/internal/access     (cached)        coverage: 100.0% of statements
+ok      fort-tunnel/internal/asp        (cached)        coverage: 100.0% of statements
+ok      fort-tunnel/internal/asptls     (cached)        coverage: 100.0% of statements
+ok      fort-tunnel/internal/auth       (cached)        coverage: 100.0% of statements
+ok      fort-tunnel/internal/config     (cached)        coverage: 100.0% of statements
+ok      fort-tunnel/internal/limit      (cached)        coverage: 100.0% of statements
+ok      fort-tunnel/internal/logging    (cached)        coverage: 100.0% of statements
+ok      fort-tunnel/internal/proxy      (cached)        coverage: 100.0% of statements
+ok      fort-tunnel/internal/ttlcache   (cached)        coverage: 100.0% of statements
+ok      fort-tunnel/internal/tunnel     (cached)        coverage: 100.0% of statements
+ok      fort-tunnel/internal/version    (cached)        coverage: 100.0% of statements
+```
+
 ## 快速开始
 
 1. 复制并修改示例配置：
