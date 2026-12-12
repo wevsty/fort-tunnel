@@ -161,6 +161,10 @@ func TestNewAuthenticatorValidation(t *testing.T) {
 	if authenticator.logger == nil || authenticator.now == nil {
 		t.Fatal("expected default logger and clock")
 	}
+	if len(authenticator.dummySecret) != spec.New().Size() {
+		t.Fatalf("dummy secret length = %d, want %d",
+			len(authenticator.dummySecret), spec.New().Size())
+	}
 }
 
 // TestHandshakeIdentityConnectionErrors 检查连接为空与期限设置失败的路径。

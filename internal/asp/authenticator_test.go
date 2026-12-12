@@ -185,6 +185,17 @@ func TestAuthenticatorRejectsInvalidFrames(t *testing.T) {
 	unknown := mustIdentity(t, spec, "bob", "bob-secret")
 	unknownFrame := makeFrame(spec, unknown, testSalt(2), unixSeconds(now))
 
+	// 即使攻击者用 dummySecret 算出合法 MAC，未知用户仍必须被拒绝。
+	dummySalt := testSalt(5)
+	dummyTimestamp := unixSeconds(now)
+	dummyMessage := buildPublicMessage(dummySalt, dummyTimestamp, unknown.UserID)
+	dummyFrame := assembleDataFrame(
+		dummySalt,
+		dummyTimestamp,
+		unknown.UserID,
+		computeAuthHash(spec, authenticator.dummySecret, dummyMessage),
+	)
+
 	oldFrame := makeFrame(spec, identity, testSalt(3), unixSeconds(now)-61)
 	futureFrame := makeFrame(spec, identity, testSalt(4), unixSeconds(now)+61)
 
@@ -193,6 +204,7 @@ func TestAuthenticatorRejectsInvalidFrames(t *testing.T) {
 		frame [DataFrameSize]byte
 	}{
 		{name: "unknown user", frame: unknownFrame},
+		{name: "unknown user with dummy mac", frame: dummyFrame},
 		{name: "bad mac", frame: badMAC},
 		{name: "timestamp too old", frame: oldFrame},
 		{name: "timestamp in future", frame: futureFrame},

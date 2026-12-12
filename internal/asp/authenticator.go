@@ -3,6 +3,7 @@ package asp
 import (
 	"context"
 	"crypto/hmac"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"io"
@@ -49,6 +50,8 @@ type Authenticator struct {
 	logger      *slog.Logger
 	now         func() time.Time
 	replayCache *ttlcache.Cache[[SaltSize]byte, struct{}]
+	// dummySecret 仅用于未知用户时执行等价 HMAC，抹平用户名存在性的时序差异，不参与真实认证。
+	dummySecret []byte
 }
 
 // NewAuthenticator 创建服务端认证器。
@@ -93,6 +96,11 @@ func NewAuthenticator(options AuthenticatorOptions) (*Authenticator, error) {
 		return nil, fmt.Errorf("create replay cache: %w", err)
 	}
 
+	// 未知用户同样执行一次 HMAC，这里预生成与真实 MAIN_SECRET 等长的随机密钥。
+	dummySecret := make([]byte, options.Hash.New().Size())
+	// crypto/rand.Read 保证填满缓冲区，系统随机源不可用时直接终止进程。
+	_, _ = rand.Read(dummySecret)
+
 	return &Authenticator{
 		hash:        options.Hash,
 		registry:    options.Registry,
@@ -102,6 +110,7 @@ func NewAuthenticator(options AuthenticatorOptions) (*Authenticator, error) {
 		logger:      options.Logger,
 		now:         options.Now,
 		replayCache: replayCache,
+		dummySecret: dummySecret,
 	}, nil
 }
 
@@ -143,14 +152,22 @@ func (a *Authenticator) HandshakeIdentity(ctx context.Context, conn net.Conn) (n
 	frame := decodeDataFrame(raw)
 
 	identity, ok := a.registry.Lookup(frame.userID)
+	publicMessage := buildPublicMessage(frame.salt, frame.timestamp, frame.userID)
+
+	// 未知用户也使用 dummySecret 执行同样的 HMAC 与比较，避免通过响应时间枚举用户名。
+	secret := identity.Secret
+	if !ok {
+		secret = a.dummySecret
+	}
+	expected := computeAuthHash(a.hash, secret, publicMessage)
+	macOK := hmac.Equal(expected[:], frame.authHash[:])
+
 	if !ok {
 		a.logFailure(ctx, conn, reasonUnknownUser)
 		return nil, Identity{}, fmt.Errorf("%w: %s", ErrAuthentication, reasonUnknownUser)
 	}
 
-	publicMessage := buildPublicMessage(frame.salt, frame.timestamp, frame.userID)
-	expected := computeAuthHash(a.hash, identity.Secret, publicMessage)
-	if !hmac.Equal(expected[:], frame.authHash[:]) {
+	if !macOK {
 		a.logFailure(ctx, conn, reasonBadMAC)
 		return nil, Identity{}, fmt.Errorf("%w: %s", ErrAuthentication, reasonBadMAC)
 	}
