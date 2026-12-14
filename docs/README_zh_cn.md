@@ -13,6 +13,17 @@ fort-tunnel 也可以为非加密服务提供安全的加密隧道。
 [fort-tunnel client 模式] ── ASP / ASPTLS / TLS ──▶ [fort-tunnel server 模式] ──▶ 真实服务
 ```
 
+## 项目优势
+
+- [x] 以安全为优先进行设计和开发。
+- [x] 可提供前置网络流量认证，避免未认证流量探测或接触后端资源。
+- [x] 可选择流量加密。
+- [x] 多用户友好。
+- [x] 基于 Go 的内存安全保证，内存行为可预期。
+- [x] 强制代码静态检查。
+- [x] 接近 100% 代码语句覆盖率。
+- [x] 由 GitHub Actions 从源码自动构建发布，构建过程可追溯。
+
 ## 协议
 
 | 协议 | 认证 | 加密 | 说明 |
@@ -77,8 +88,8 @@ cp example/server.yaml /etc/fort-tunnel/server.yaml
 cp example/client.yaml /etc/fort-tunnel/client.yaml
 ```
 
-2. 替换两份配置中的 `REPLACE_WITH_HIGH_ENTROPY_PSK_AT_LEAST_32_BYTES`，并确保两端使用相同的
-   `USER_NAME`、密钥和 `hash_algorithm`。
+2. 把两份配置中的 `RAND_SECRET` 替换为至少 32 字节的高熵预共享密钥（例如 `fort-tunnel rand --base64 32` 的输出），
+   并确保两端使用相同的 `USER_NAME`、密钥和 `hash_algorithm`。
 
 3. 启动服务端/客户端：
 

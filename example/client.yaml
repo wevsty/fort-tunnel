@@ -40,8 +40,9 @@ listen:
 
   # 客户端使用 asp/asptls 时必须恰好包含一个用户。
   # 冒号后的内容按字面量作为预共享密钥，不解析 htpasswd 哈希前缀。
+  # 建议使用至少 32 字节的高熵预共享密钥，例如 `fort-tunnel rand --base64 32`。
   users:
-    - "test01:REPLACE_WITH_HIGH_ENTROPY_PSK_AT_LEAST_32_BYTES"
+    - "test01:RAND_SECRET"
 
   # 可选用户文件，一行一个 USER_NAME:USER_INPUT_SECRET。
   # 与上面的 users 合并；合并后必须恰好一个用户。

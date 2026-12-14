@@ -13,6 +13,17 @@ client application
 [fort-tunnel client mode] ── ASP / ASPTLS / TLS ──▶ [fort-tunnel server mode] ──▶ real service
 ```
 
+## Project advantages
+
+- [x] Security-first design and development.
+- [x] Optional authentication in front of network traffic, preventing unauthenticated traffic from probing or reaching backend resources.
+- [x] Optional traffic encryption.
+- [x] Multi-user friendly.
+- [x] Go's memory safety guarantees predictable memory behavior.
+- [x] Static analysis enforced in CI.
+- [x] Close to 100% code statement coverage.
+- [x] Built and published from source by GitHub Actions, with traceable build runs.
+
 ## Protocols
 
 | Protocol | Authentication | Encryption | Description |
@@ -77,8 +88,8 @@ cp example/server.yaml /etc/fort-tunnel/server.yaml
 cp example/client.yaml /etc/fort-tunnel/client.yaml
 ```
 
-2. Replace `REPLACE_WITH_HIGH_ENTROPY_PSK_AT_LEAST_32_BYTES` in both files, and make sure both sides use the same
-   `USER_NAME`, secret and `hash_algorithm`.
+2. Replace `RAND_SECRET` in both files with a high-entropy PSK of at least 32 bytes (for example, the output of
+   `fort-tunnel rand`), and make sure both sides use the same `USER_NAME`, secret and `hash_algorithm`.
 
 3. Start the server and the client:
 

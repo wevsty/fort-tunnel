@@ -90,7 +90,7 @@ PUBLIC_MESSAGE 固定为 80 字节，AUTH_HASH 固定为 32 字节，DATA_FRAME 
   举例：
 
 ```text
-admin00:REPLACE_WITH_HIGH_ENTROPY_PSK
+admin00:RAND_SECRET
 admin01:$apr1$.M2EsRAc$2r8G8te2TrkUEpEhjxzPx/
 admin02:{SHA}QL0AFWMIX8NRZTKeof9cXsvbvu8=
 ```

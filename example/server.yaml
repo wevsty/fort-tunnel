@@ -51,8 +51,7 @@ listen:
   # 用户列表，格式为 USER_NAME:USER_INPUT_SECRET。
   # 冒号后的内容按字面量作为预共享密钥，不解析 htpasswd 哈希前缀。
   # 服务端使用 asp/asptls 时至少需要一个用户。
-  # 推荐使用 openssl 等工具生成高强度的PSK
-  # openssl rand -base64 32
+  # 建议使用至少 32 字节的高熵预共享密钥，例如 `fort-tunnel rand --base64 32`。
   users:
     - "test01:RAND_SECRET"
 
