@@ -117,3 +117,20 @@ func TestMergeSuccess(t *testing.T) {
 		t.Fatalf("unexpected merged users: %#v", users)
 	}
 }
+
+// TestDropSecrets 检查原始 PSK 引用被清空且用户名保留。
+func TestDropSecrets(t *testing.T) {
+	users := []User{
+		{Name: "alice", Secret: "one"},
+		{Name: "bob", Secret: "two"},
+	}
+	DropSecrets(users)
+	for i, user := range users {
+		if user.Secret != "" {
+			t.Fatalf("users[%d].Secret = %q, want empty", i, user.Secret)
+		}
+	}
+	if users[0].Name != "alice" || users[1].Name != "bob" {
+		t.Fatalf("names changed: %#v", users)
+	}
+}

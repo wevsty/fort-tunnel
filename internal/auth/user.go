@@ -91,7 +91,8 @@ func parseLine(line string) (User, bool, error) {
 	if !ok {
 		return User{}, false, fmt.Errorf("missing ':' separator")
 	}
-	name = strings.TrimSpace(name)
+	// name 必须复制成独立字符串，避免与整行（含 secret）共享底层数组。
+	name = strings.Clone(strings.TrimSpace(name))
 	if name == "" {
 		return User{}, false, fmt.Errorf("empty user name")
 	}
@@ -99,4 +100,12 @@ func parseLine(line string) (User, bool, error) {
 		return User{}, false, fmt.Errorf("empty user secret")
 	}
 	return User{Name: name, Secret: secret}, true, nil
+}
+
+// DropSecrets 丢弃 USER_INPUT_SECRET 的引用，交由 GC 回收。
+// GC 不会清零底层内存，这里只缩短 secret 的可达生命周期。
+func DropSecrets(users []User) {
+	for i := range users {
+		users[i].Secret = ""
+	}
 }

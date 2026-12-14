@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"os/signal"
+	"runtime"
 	"syscall"
 
 	"github.com/spf13/cobra"
@@ -113,6 +114,12 @@ func runWith(ctx context.Context, listen listenFunc, serve serveFunc) error {
 	if err != nil {
 		return err
 	}
+
+	// 全部密钥派生完成后丢弃原始 PSK 引用，并主动回收一次。
+	// GC 只释放内存，不会清零底层字节，属于 best-effort 加固。
+	auth.DropSecrets(cfg.Tunnel.Users)
+	cfg.Tunnel.Users = nil
+	runtime.GC()
 
 	var guard tunnel.AdmissionController
 	if mode == config.ModeServer {
