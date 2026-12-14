@@ -108,6 +108,9 @@ func runWith(ctx context.Context, listen listenFunc, serve serveFunc) error {
 	}
 	if cfg.Tunnel.Protocol == config.ProtocolASP || cfg.Tunnel.Protocol == config.ProtocolASPTLS {
 		warnWeakSecrets(ctx, cfg.Tunnel.Users, logger)
+		if mode == config.ModeServer {
+			warnReplayCacheCapacity(ctx, cfg.Tunnel.ReplayCacheCapacity, logger)
+		}
 	}
 
 	dialer, handshaker, err := buildConnectors(cfg, mode, logger)
@@ -352,6 +355,20 @@ func handshakeFailureReason(protocol config.Protocol) string {
 	default:
 		return ""
 	}
+}
+
+// warnReplayCacheCapacity 在重放缓存预计占用超过预算时输出启动警告。
+// 只警告不拒绝启动：容量属于运维取舍，过小的容量会提前淘汰 salt，缩短重放防护窗口。
+func warnReplayCacheCapacity(ctx context.Context, capacity int, logger *slog.Logger) {
+	estimate := asp.ReplayCacheMemoryEstimate(capacity)
+	if estimate <= asp.ReplayCacheMemoryBudget {
+		return
+	}
+	logger.WarnContext(ctx, "replay cache capacity exceeds memory budget",
+		"capacity", capacity,
+		"estimated_bytes", estimate,
+		"budget_bytes", asp.ReplayCacheMemoryBudget,
+	)
 }
 
 // warnWeakSecrets 对过短的预共享密钥发出启动警告。

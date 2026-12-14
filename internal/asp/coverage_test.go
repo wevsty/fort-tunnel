@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"math"
 	"net"
 	"strings"
 	"sync"
@@ -13,6 +14,36 @@ import (
 
 	"fort-tunnel/internal/auth"
 )
+
+// TestReplayCacheMemoryEstimate 检查重放缓存满载内存估算与溢出饱和。
+func TestReplayCacheMemoryEstimate(t *testing.T) {
+	if got := ReplayCacheMemoryEstimate(0); got != 0 {
+		t.Fatalf("estimate(0) = %d, want 0", got)
+	}
+	if got := ReplayCacheMemoryEstimate(-1); got != 0 {
+		t.Fatalf("estimate(-1) = %d, want 0", got)
+	}
+	if got := ReplayCacheMemoryEstimate(1); got != ReplayCacheEntryBytes {
+		t.Fatalf("estimate(1) = %d, want %d", got, ReplayCacheEntryBytes)
+	}
+
+	defaultEstimate := int64(DefaultReplayCacheCapacity) * ReplayCacheEntryBytes
+	if got := ReplayCacheMemoryEstimate(DefaultReplayCacheCapacity); got != defaultEstimate {
+		t.Fatalf("estimate(default) = %d, want %d", got, defaultEstimate)
+	}
+	// 默认容量必须远低于预算，否则默认配置会在启动时误告警。
+	if defaultEstimate >= ReplayCacheMemoryBudget {
+		t.Fatalf("default estimate %d reaches budget %d", defaultEstimate, ReplayCacheMemoryBudget)
+	}
+
+	// 超大容量必须饱和到 MaxInt64，不能回绕成负数而漏掉告警。
+	maxInt := int(^uint(0) >> 1)
+	if int64(maxInt) > math.MaxInt64/ReplayCacheEntryBytes {
+		if got := ReplayCacheMemoryEstimate(maxInt); got != math.MaxInt64 {
+			t.Fatalf("estimate(max int) = %d, want %d", got, math.MaxInt64)
+		}
+	}
+}
 
 // testAddr 是测试用的裸 net.Addr。
 type testAddr string

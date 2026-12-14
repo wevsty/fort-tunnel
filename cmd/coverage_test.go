@@ -20,6 +20,7 @@ import (
 	"testing"
 	"time"
 
+	"fort-tunnel/internal/asp"
 	"fort-tunnel/internal/asptls"
 	"fort-tunnel/internal/auth"
 	"fort-tunnel/internal/config"
@@ -298,6 +299,29 @@ func TestWarnWeakSecrets(t *testing.T) {
 	}
 	if strings.Contains(text, "user=long") {
 		t.Fatalf("long secret should not warn: %s", text)
+	}
+}
+
+// TestWarnReplayCacheCapacity 检查重放缓存容量预算告警：只警告不拒绝启动。
+func TestWarnReplayCacheCapacity(t *testing.T) {
+	var output bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&output, nil))
+
+	// 默认容量不告警。
+	warnReplayCacheCapacity(context.Background(), asp.DefaultReplayCacheCapacity, logger)
+	if output.Len() != 0 {
+		t.Fatalf("default capacity should not warn: %s", output.String())
+	}
+
+	// 超过预算的容量仅输出警告。
+	capacity := int(asp.ReplayCacheMemoryBudget/asp.ReplayCacheEntryBytes) + 1
+	warnReplayCacheCapacity(context.Background(), capacity, logger)
+	text := output.String()
+	if !strings.Contains(text, "replay cache capacity exceeds memory budget") {
+		t.Fatalf("missing capacity warning: %s", text)
+	}
+	if !strings.Contains(text, "capacity=") || !strings.Contains(text, "estimated_bytes=") {
+		t.Fatalf("warning missing fields: %s", text)
 	}
 }
 
