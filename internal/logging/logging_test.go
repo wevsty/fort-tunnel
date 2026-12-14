@@ -62,13 +62,13 @@ func TestTextHandlerFormat(t *testing.T) {
 		slog.String("event", "auth_failure"),
 		slog.String("remote_ip", "1.2.3.4"),
 		slog.String("protocol", "asp"),
-		slog.String("reason", "bad_mac"),
+		slog.String("reason", "bad_hmac"),
 	)
 	if err := handler.Handle(context.Background(), record); err != nil {
 		t.Fatalf("Handle returned error: %v", err)
 	}
 
-	want := "2026-11-27 22:12:18 [WARN] asp authentication failure: event=auth_failure remote_ip=1.2.3.4 protocol=asp reason=bad_mac\n"
+	want := "2026-11-27 22:12:18 [WARN] asp authentication failure: event=auth_failure remote_ip=1.2.3.4 protocol=asp reason=bad_hmac\n"
 	if output.String() != want {
 		t.Fatalf("unexpected log line:\n got: %q\nwant: %q", output.String(), want)
 	}
@@ -142,7 +142,7 @@ func TestTextHandlerFail2banPattern(t *testing.T) {
 		slog.String("event", "auth_failure"),
 		slog.String("remote_ip", "192.0.2.10"),
 		slog.String("protocol", "asp"),
-		slog.String("reason", "bad_mac"),
+		slog.String("reason", "bad_hmac"),
 	)
 	records[1].AddAttrs(
 		slog.String("event", "tls_handshake_failure"),

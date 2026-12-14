@@ -459,7 +459,7 @@ func TestAuthenticatorLogsStableFields(t *testing.T) {
 		if record["protocol"] != "asp" {
 			t.Fatalf("protocol = %v", record["protocol"])
 		}
-		if record["reason"] != "bad_mac" {
+		if record["reason"] != "bad_hmac" {
 			t.Fatalf("reason = %v", record["reason"])
 		}
 	})

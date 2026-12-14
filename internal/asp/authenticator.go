@@ -20,13 +20,13 @@ const (
 	reasonFrameIncomplete = "frame_incomplete"
 	reasonFrameTimeout    = "frame_timeout"
 	reasonUnknownUser     = "unknown_user"
-	reasonBadMAC          = "bad_mac"
+	reasonBadHMAC         = "bad_hmac"
 	reasonTimestamp       = "timestamp_out_of_window"
 	reasonReplayAttack    = "replay_attack"
 )
 
-// ErrAuthentication 表示 ASP 服务端认证失败。
-var ErrAuthentication = errors.New("asp authentication failed")
+// ErrAuthentication 表示服务端认证失败。
+var ErrAuthentication = errors.New("authentication failed")
 
 // AuthenticatorOptions 配置服务端 ASP 认证器。
 type AuthenticatorOptions struct {
@@ -168,8 +168,8 @@ func (a *Authenticator) HandshakeIdentity(ctx context.Context, conn net.Conn) (n
 	}
 
 	if !macOK {
-		a.logFailure(ctx, conn, reasonBadMAC)
-		return nil, Identity{}, fmt.Errorf("%w: %s", ErrAuthentication, reasonBadMAC)
+		a.logFailure(ctx, conn, reasonBadHMAC)
+		return nil, Identity{}, fmt.Errorf("%w: %s", ErrAuthentication, reasonBadHMAC)
 	}
 
 	now := a.now()
