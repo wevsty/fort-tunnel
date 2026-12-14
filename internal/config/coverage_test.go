@@ -33,6 +33,7 @@ func TestBuildErrorBranches(t *testing.T) {
 	}{
 		{"invalid hash", minimalServerConfig + "  hash_algorithm: \"md5\"\n"},
 		{"zero accept_time", minimalServerConfig + "  accept_time: 0\n"},
+		{"too large accept_time", minimalServerConfig + "  accept_time: 3601\n"},
 		{"zero auth_timeout", minimalServerConfig + "  auth_timeout: \"0s\"\n"},
 		{"zero dial_timeout", minimalServerConfig + "  dial_timeout: \"0s\"\n"},
 		{"negative idle_timeout", minimalServerConfig + "  idle_timeout: \"-1s\"\n"},
@@ -100,6 +101,7 @@ func TestValidateErrorBranches(t *testing.T) {
 		{"invalid mode", func(c *Config) { c.Mode = "bogus" }},
 		{"invalid hash", func(c *Config) { c.Tunnel.HashAlgorithm = "md5" }},
 		{"zero accept time", func(c *Config) { c.Tunnel.AcceptTime = 0 }},
+		{"too large accept time", func(c *Config) { c.Tunnel.AcceptTime = MaxAcceptTime + time.Second }},
 		{"zero auth timeout", func(c *Config) { c.Tunnel.AuthTimeout = 0 }},
 		{"zero dial timeout", func(c *Config) { c.Tunnel.DialTimeout = 0 }},
 		{"negative idle timeout", func(c *Config) { c.Tunnel.IdleTimeout = -time.Second }},

@@ -61,6 +61,26 @@ func TestLoadDefaults(t *testing.T) {
 	}
 }
 
+// TestAcceptTimeUpperBound 检查上限内接受、超出上限拒绝，且不因换算发生回绕。
+func TestAcceptTimeUpperBound(t *testing.T) {
+	cfg, err := Load(writeConfig(t, minimalServerConfig+"  accept_time: 3600\n"))
+	if err != nil {
+		t.Fatalf("Load returned error: %v", err)
+	}
+	if cfg.Tunnel.AcceptTime != MaxAcceptTime {
+		t.Fatalf("unexpected accept_time: %v", cfg.Tunnel.AcceptTime)
+	}
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("Validate returned error: %v", err)
+	}
+
+	for _, value := range []string{"3601", "86400", "18446744074"} {
+		if _, err := Load(writeConfig(t, minimalServerConfig+"  accept_time: "+value+"\n")); err == nil {
+			t.Fatalf("expected Load error for accept_time %s", value)
+		}
+	}
+}
+
 // TestUnknownFieldsIgnored 检查未知字段按约定被忽略。
 func TestUnknownFieldsIgnored(t *testing.T) {
 	content := minimalServerConfig + `
@@ -150,6 +170,16 @@ func TestInvalidValuesRejected(t *testing.T) {
 		{
 			name:    "zero accept_time",
 			content: minimalServerConfig + "  accept_time: 0\n",
+			loadErr: true,
+		},
+		{
+			name:    "too large accept_time",
+			content: minimalServerConfig + "  accept_time: 3601\n",
+			loadErr: true,
+		},
+		{
+			name:    "wrapped accept_time",
+			content: minimalServerConfig + "  accept_time: 18446744074\n",
 			loadErr: true,
 		},
 		{

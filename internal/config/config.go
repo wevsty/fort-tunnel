@@ -52,7 +52,10 @@ const (
 )
 
 const (
-	DefaultAcceptTime    = 60 * time.Second
+	DefaultAcceptTime = 60 * time.Second
+	// MaxAcceptTime 是 accept_time 允许的最大值。
+	// 上限用于防止畸形配置在换算成 time.Duration 时发生整数回绕。
+	MaxAcceptTime        = time.Hour
 	DefaultAuthTimeout   = 5 * time.Second
 	DefaultDialTimeout   = 10 * time.Second
 	DefaultIdleTimeout   = time.Duration(0)
@@ -282,8 +285,8 @@ func (raw rawConfig) build(baseDir string) (*Config, error) {
 	cfg.Tunnel.HashAlgorithm = hashAlgorithm
 
 	if raw.Listen.AcceptTime != nil {
-		if *raw.Listen.AcceptTime <= 0 {
-			return nil, fmt.Errorf("accept_time must be positive")
+		if err := validateAcceptTime(*raw.Listen.AcceptTime); err != nil {
+			return nil, err
 		}
 		cfg.Tunnel.AcceptTime = time.Duration(*raw.Listen.AcceptTime) * time.Second
 	}
@@ -506,6 +509,9 @@ func (c *Config) Validate() error {
 	if c.Tunnel.AcceptTime <= 0 {
 		return fmt.Errorf("accept_time must be positive")
 	}
+	if c.Tunnel.AcceptTime > MaxAcceptTime {
+		return fmt.Errorf("accept_time must not exceed %d seconds", maxAcceptSeconds())
+	}
 	if c.Tunnel.AuthTimeout <= 0 {
 		return fmt.Errorf("auth_timeout must be positive")
 	}
@@ -533,6 +539,23 @@ func (c *Config) Validate() error {
 		return err
 	}
 	return nil
+}
+
+// validateAcceptTime 校验 accept_time 的秒数范围。
+// 上限保证秒数换算成 time.Duration 时不会回绕。
+func validateAcceptTime(seconds int) error {
+	if seconds <= 0 {
+		return fmt.Errorf("accept_time must be positive")
+	}
+	if seconds > maxAcceptSeconds() {
+		return fmt.Errorf("accept_time must not exceed %d seconds", maxAcceptSeconds())
+	}
+	return nil
+}
+
+// maxAcceptSeconds 返回 accept_time 允许的最大秒数。
+func maxAcceptSeconds() int {
+	return int(MaxAcceptTime / time.Second)
 }
 
 func validateAddress(field, address string) error {
