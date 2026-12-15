@@ -26,12 +26,6 @@ const (
 const (
 	// ProtocolTag 是 ASP v2 的协议域分离标签。
 	ProtocolTag = "ASP-v2"
-	// labelMainSecret 是 MAIN_SECRET 的域分离标签。
-	labelMainSecret = "USER_SECRET_DATA"
-	// labelUserIDPrefix 是 USER_ID 派生消息的域分离标签。
-	labelUserIDPrefix = "ALLOWED_USER_NAME"
-	// labelSeparator 分隔域分离标签与用户名。
-	labelSeparator = "-"
 )
 
 const (
