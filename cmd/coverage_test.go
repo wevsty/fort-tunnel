@@ -272,10 +272,12 @@ func TestRandBase64Disabled(t *testing.T) {
 // TestHandshakeFailureReason 检查协议到失败原因的映射。
 func TestHandshakeFailureReason(t *testing.T) {
 	cases := map[config.Protocol]string{
-		config.ProtocolASP:    "asp_authentication_failure",
-		config.ProtocolASPTLS: "asptls_handshake_failure",
-		config.ProtocolTLS:    "tls_handshake_failure",
-		config.ProtocolTCP:    "",
+		config.ProtocolASP:     "asp_authentication_failure",
+		config.ProtocolASPTLS:  "asptls_handshake_failure",
+		config.ProtocolHASP:    "hasp_authentication_failure",
+		config.ProtocolHASPTLS: "hasptls_handshake_failure",
+		config.ProtocolTLS:     "tls_handshake_failure",
+		config.ProtocolTCP:     "",
 	}
 	for protocol, want := range cases {
 		if got := handshakeFailureReason(protocol); got != want {

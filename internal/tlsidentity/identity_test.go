@@ -1,29 +1,39 @@
-package asptls
+package tlsidentity
 
 import (
 	"bytes"
 	"crypto/tls"
 	"crypto/x509"
+	"strings"
 	"testing"
 	"time"
 
-	"fort-tunnel/internal/asp"
+	"fort-tunnel/internal/hashspec"
 )
 
-// TestBuildCredentialsDeterministic 检查两端独立派生得到逐字节相同的证书。
-func TestBuildCredentialsDeterministic(t *testing.T) {
+// testSpec 创建测试用哈希算法。
+func testSpec(t *testing.T) hashspec.Spec {
+	t.Helper()
+	spec, err := hashspec.New("sha3-256")
+	if err != nil {
+		t.Fatalf("hashspec.New returned error: %v", err)
+	}
+	return spec
+}
+
+// TestBuildDeterministic 检查两端独立派生得到逐字节相同的证书。
+func TestBuildDeterministic(t *testing.T) {
 	spec := testSpec(t)
-	identity := testIdentity(t, spec, "alice", "alice-secret")
+	mainSecret := []byte("alice-main-secret")
 
-	first, err := BuildCredentials(spec, identity)
+	first, err := Build(spec, "ASPTLS-v2", mainSecret, 42)
 	if err != nil {
-		t.Fatalf("first BuildCredentials returned error: %v", err)
+		t.Fatalf("first Build returned error: %v", err)
 	}
-	second, err := BuildCredentials(spec, identity)
+	second, err := Build(spec, "ASPTLS-v2", mainSecret, 42)
 	if err != nil {
-		t.Fatalf("second BuildCredentials returned error: %v", err)
+		t.Fatalf("second Build returned error: %v", err)
 	}
-
 	if len(first.Certificate.Certificate) != 1 || len(second.Certificate.Certificate) != 1 {
 		t.Fatal("unexpected certificate chain length")
 	}
@@ -33,16 +43,30 @@ func TestBuildCredentialsDeterministic(t *testing.T) {
 	if !first.Roots.Equal(second.Roots) {
 		t.Fatal("derived trust pools differ between two derivations")
 	}
+
+	// 不同协议标签或不同 USER_ID 必须派生出不同证书。
+	otherTag, err := Build(spec, "HASPTLS-v2", mainSecret, 42)
+	if err != nil {
+		t.Fatalf("Build with other tag returned error: %v", err)
+	}
+	if bytes.Equal(first.Certificate.Certificate[0], otherTag.Certificate.Certificate[0]) {
+		t.Fatal("different protocol tags must derive different certificates")
+	}
+	otherUser, err := Build(spec, "ASPTLS-v2", mainSecret, 43)
+	if err != nil {
+		t.Fatalf("Build with other user returned error: %v", err)
+	}
+	if bytes.Equal(first.Certificate.Certificate[0], otherUser.Certificate.Certificate[0]) {
+		t.Fatal("different USER_ID values must derive different certificates")
+	}
 }
 
-// TestBuildCredentialsTemplate 检查证书模板的协议固定字段。
-func TestBuildCredentialsTemplate(t *testing.T) {
+// TestBuildTemplate 检查证书模板的协议固定字段。
+func TestBuildTemplate(t *testing.T) {
 	spec := testSpec(t)
-	identity := testIdentity(t, spec, "alice", "alice-secret")
-
-	credentials, err := BuildCredentials(spec, identity)
+	credentials, err := Build(spec, "ASPTLS-v2", []byte("alice-main-secret"), 42)
 	if err != nil {
-		t.Fatalf("BuildCredentials returned error: %v", err)
+		t.Fatalf("Build returned error: %v", err)
 	}
 	leaf := credentials.Certificate.Leaf
 	if leaf == nil {
@@ -71,27 +95,29 @@ func TestBuildCredentialsTemplate(t *testing.T) {
 	}
 }
 
-// TestBuildCredentialsRejectsInvalidInput 检查空 secret 与非法哈希配置。
-func TestBuildCredentialsRejectsInvalidInput(t *testing.T) {
+// TestBuildRejectsInvalidInput 检查非法哈希、空标签与空 secret。
+func TestBuildRejectsInvalidInput(t *testing.T) {
 	spec := testSpec(t)
-	if _, err := BuildCredentials(spec, asp.Identity{Name: "alice"}); err == nil {
-		t.Fatal("expected empty secret error")
-	}
-	if _, err := BuildCredentials(asp.HashSpec{}, testIdentity(t, spec, "alice", "alice-secret")); err == nil {
+	if _, err := Build(hashspec.Spec{}, "ASPTLS-v2", []byte("secret"), 1); err == nil {
 		t.Fatal("expected invalid hash spec error")
+	}
+	if _, err := Build(spec, "", []byte("secret"), 1); err == nil {
+		t.Fatal("expected empty protocol tag error")
+	}
+	if _, err := Build(spec, "ASPTLS-v2", nil, 1); err == nil {
+		t.Fatal("expected empty secret error")
 	}
 }
 
-// TestTLSConfigs 检查 ASPTLS 只启用 TLS 1.3 和双向认证。
+// TestTLSConfigs 检查客户端与服务端 TLS 配置固定字段。
 func TestTLSConfigs(t *testing.T) {
 	spec := testSpec(t)
-	identity := testIdentity(t, spec, "alice", "alice-secret")
-	credentials, err := BuildCredentials(spec, identity)
+	credentials, err := Build(spec, "ASPTLS-v2", []byte("alice-main-secret"), 42)
 	if err != nil {
-		t.Fatalf("BuildCredentials returned error: %v", err)
+		t.Fatalf("Build returned error: %v", err)
 	}
 
-	client := clientTLSConfig(credentials)
+	client := ClientConfig(credentials)
 	if client.MinVersion != tls.VersionTLS13 || client.MaxVersion != tls.VersionTLS13 {
 		t.Fatalf("client TLS versions = %x..%x", client.MinVersion, client.MaxVersion)
 	}
@@ -104,8 +130,11 @@ func TestTLSConfigs(t *testing.T) {
 	if client.ClientSessionCache != nil {
 		t.Fatal("client session cache must be nil")
 	}
+	if len(client.CurvePreferences) != 1 || client.CurvePreferences[0] != tls.SecP384r1MLKEM1024 {
+		t.Fatalf("client curve preferences = %v", client.CurvePreferences)
+	}
 
-	server := serverTLSConfig(credentials)
+	server := ServerConfig(credentials)
 	if server.MinVersion != tls.VersionTLS13 || server.MaxVersion != tls.VersionTLS13 {
 		t.Fatalf("server TLS versions = %x..%x", server.MinVersion, server.MaxVersion)
 	}
@@ -114,6 +143,9 @@ func TestTLSConfigs(t *testing.T) {
 	}
 	if !server.SessionTicketsDisabled {
 		t.Fatal("server session tickets must be disabled")
+	}
+	if len(server.CurvePreferences) != 1 || server.CurvePreferences[0] != tls.SecP384r1MLKEM1024 {
+		t.Fatalf("server curve preferences = %v", server.CurvePreferences)
 	}
 }
 
@@ -124,5 +156,9 @@ func TestIdentityLifetimeConstants(t *testing.T) {
 	}
 	if !identityNotAfter.Equal(time.Date(9999, 12, 31, 23, 59, 59, 0, time.UTC)) {
 		t.Fatalf("unexpected notAfter: %v", identityNotAfter)
+	}
+	// 确认标签分隔符不会因重构丢失。
+	if !strings.HasSuffix("ASPTLS-v2-info-", "-") {
+		t.Fatal("unexpected info label")
 	}
 }

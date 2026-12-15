@@ -30,10 +30,12 @@ const (
 type Protocol string
 
 const (
-	ProtocolTCP    Protocol = "tcp"
-	ProtocolASP    Protocol = "asp"
-	ProtocolASPTLS Protocol = "asptls"
-	ProtocolTLS    Protocol = "tls"
+	ProtocolTCP     Protocol = "tcp"
+	ProtocolASP     Protocol = "asp"
+	ProtocolASPTLS  Protocol = "asptls"
+	ProtocolHASP    Protocol = "hasp"
+	ProtocolHASPTLS Protocol = "hasptls"
+	ProtocolTLS     Protocol = "tls"
 )
 
 // HashAlgorithm 表示 ASP/ASPTLS 使用的哈希算法。
@@ -55,13 +57,14 @@ const (
 	DefaultAcceptTime = 60 * time.Second
 	// MaxAcceptTime 是 accept_time 允许的最大值。
 	// 上限用于防止畸形配置在换算成 time.Duration 时发生整数回绕。
-	MaxAcceptTime        = time.Hour
-	DefaultAuthTimeout   = 5 * time.Second
-	DefaultDialTimeout   = 10 * time.Second
-	DefaultIdleTimeout   = time.Duration(0)
-	DefaultHashAlgorithm = HashBLAKE2b256
-	DefaultLogLevel      = "info"
-	DefaultLogFormat     = "text"
+	MaxAcceptTime               = time.Hour
+	DefaultAuthTimeout          = 5 * time.Second
+	DefaultHandshakeStepTimeout = 3 * time.Second
+	DefaultDialTimeout          = 10 * time.Second
+	DefaultIdleTimeout          = time.Duration(0)
+	DefaultHashAlgorithm        = HashBLAKE2b256
+	DefaultLogLevel             = "info"
+	DefaultLogFormat            = "text"
 
 	DefaultReloadInterval     = time.Hour
 	DefaultDynamicBlockWindow = 10 * time.Minute
@@ -114,18 +117,19 @@ type DynamicBlockConfig struct {
 
 // TunnelConfig 对应 YAML 中的 listen 区块。
 type TunnelConfig struct {
-	Listen              string
-	Connect             string
-	Protocol            Protocol
-	HashAlgorithm       HashAlgorithm
-	AcceptTime          time.Duration
-	ReplayCacheCapacity int
-	AuthTimeout         time.Duration
-	DialTimeout         time.Duration
-	IdleTimeout         time.Duration
-	Users               []auth.User
-	UsersFile           string
-	TLS                 TLSConfig
+	Listen               string
+	Connect              string
+	Protocol             Protocol
+	HashAlgorithm        HashAlgorithm
+	AcceptTime           time.Duration
+	ReplayCacheCapacity  int
+	AuthTimeout          time.Duration
+	HandshakeStepTimeout time.Duration
+	DialTimeout          time.Duration
+	IdleTimeout          time.Duration
+	Users                []auth.User
+	UsersFile            string
+	TLS                  TLSConfig
 }
 
 // TLSConfig 对应透明 TLS 使用的证书与客户端校验配置。
@@ -153,19 +157,20 @@ type rawConfig struct {
 }
 
 type rawListen struct {
-	Mode                string    `yaml:"mode"`
-	Listen              string    `yaml:"listen"`
-	Connect             string    `yaml:"connect"`
-	Protocol            string    `yaml:"protocol"`
-	HashAlgorithm       string    `yaml:"hash_algorithm"`
-	AcceptTime          *int      `yaml:"accept_time"`
-	ReplayCacheCapacity *int      `yaml:"replay_cache_capacity"`
-	AuthTimeout         *duration `yaml:"auth_timeout"`
-	DialTimeout         *duration `yaml:"dial_timeout"`
-	IdleTimeout         *duration `yaml:"idle_timeout"`
-	Users               []string  `yaml:"users"`
-	UsersFile           string    `yaml:"users_file"`
-	TLS                 rawTLS    `yaml:"tls"`
+	Mode                 string    `yaml:"mode"`
+	Listen               string    `yaml:"listen"`
+	Connect              string    `yaml:"connect"`
+	Protocol             string    `yaml:"protocol"`
+	HashAlgorithm        string    `yaml:"hash_algorithm"`
+	AcceptTime           *int      `yaml:"accept_time"`
+	ReplayCacheCapacity  *int      `yaml:"replay_cache_capacity"`
+	AuthTimeout          *duration `yaml:"auth_timeout"`
+	HandshakeStepTimeout *duration `yaml:"handshake_step_timeout"`
+	DialTimeout          *duration `yaml:"dial_timeout"`
+	IdleTimeout          *duration `yaml:"idle_timeout"`
+	Users                []string  `yaml:"users"`
+	UsersFile            string    `yaml:"users_file"`
+	TLS                  rawTLS    `yaml:"tls"`
 }
 
 type rawTLS struct {
@@ -250,13 +255,14 @@ func Load(path string) (*Config, error) {
 func (raw rawConfig) build(baseDir string) (*Config, error) {
 	cfg := &Config{
 		Tunnel: TunnelConfig{
-			Listen:              strings.TrimSpace(raw.Listen.Listen),
-			Connect:             strings.TrimSpace(raw.Listen.Connect),
-			AcceptTime:          DefaultAcceptTime,
-			ReplayCacheCapacity: asp.DefaultReplayCacheCapacity,
-			AuthTimeout:         DefaultAuthTimeout,
-			DialTimeout:         DefaultDialTimeout,
-			IdleTimeout:         DefaultIdleTimeout,
+			Listen:               strings.TrimSpace(raw.Listen.Listen),
+			Connect:              strings.TrimSpace(raw.Listen.Connect),
+			AcceptTime:           DefaultAcceptTime,
+			ReplayCacheCapacity:  asp.DefaultReplayCacheCapacity,
+			AuthTimeout:          DefaultAuthTimeout,
+			HandshakeStepTimeout: DefaultHandshakeStepTimeout,
+			DialTimeout:          DefaultDialTimeout,
+			IdleTimeout:          DefaultIdleTimeout,
 		},
 		Log: LogConfig{
 			Level:  DefaultLogLevel,
@@ -297,6 +303,12 @@ func (raw rawConfig) build(baseDir string) (*Config, error) {
 		cfg.Tunnel.AuthTimeout = raw.Listen.AuthTimeout.value()
 		if cfg.Tunnel.AuthTimeout <= 0 {
 			return nil, fmt.Errorf("auth_timeout must be positive")
+		}
+	}
+	if raw.Listen.HandshakeStepTimeout != nil {
+		cfg.Tunnel.HandshakeStepTimeout = raw.Listen.HandshakeStepTimeout.value()
+		if cfg.Tunnel.HandshakeStepTimeout <= 0 {
+			return nil, fmt.Errorf("handshake_step_timeout must be positive")
 		}
 	}
 	if raw.Listen.DialTimeout != nil {
@@ -418,7 +430,7 @@ func ParseMode(value string) (Mode, error) {
 func ParseProtocol(value string) (Protocol, error) {
 	protocol := Protocol(strings.ToLower(strings.TrimSpace(value)))
 	switch protocol {
-	case ProtocolTCP, ProtocolASP, ProtocolASPTLS, ProtocolTLS:
+	case ProtocolTCP, ProtocolASP, ProtocolASPTLS, ProtocolHASP, ProtocolHASPTLS, ProtocolTLS:
 		return protocol, nil
 	default:
 		return "", fmt.Errorf("invalid protocol %q", value)
@@ -457,11 +469,11 @@ func (c *Config) Validate() error {
 	switch c.Mode {
 	case ModeServer:
 		switch c.Tunnel.Protocol {
-		case ProtocolTCP, ProtocolASP, ProtocolASPTLS, ProtocolTLS:
+		case ProtocolTCP, ProtocolASP, ProtocolASPTLS, ProtocolHASP, ProtocolHASPTLS, ProtocolTLS:
 		default:
 			return fmt.Errorf("protocol %q is not supported in server mode", c.Tunnel.Protocol)
 		}
-		if c.Tunnel.Protocol == ProtocolASP || c.Tunnel.Protocol == ProtocolASPTLS {
+		if protocolRequiresUsers(c.Tunnel.Protocol) {
 			if len(c.Tunnel.Users) == 0 {
 				return fmt.Errorf("server protocol %q requires at least one user", c.Tunnel.Protocol)
 			}
@@ -473,11 +485,11 @@ func (c *Config) Validate() error {
 		}
 	case ModeClient:
 		switch c.Tunnel.Protocol {
-		case ProtocolTCP, ProtocolASP, ProtocolASPTLS, ProtocolTLS:
+		case ProtocolTCP, ProtocolASP, ProtocolASPTLS, ProtocolHASP, ProtocolHASPTLS, ProtocolTLS:
 		default:
 			return fmt.Errorf("protocol %q is not supported in client mode", c.Tunnel.Protocol)
 		}
-		if c.Tunnel.Protocol == ProtocolASP || c.Tunnel.Protocol == ProtocolASPTLS {
+		if protocolRequiresUsers(c.Tunnel.Protocol) {
 			if len(c.Tunnel.Users) != 1 {
 				return fmt.Errorf("client protocol %q requires exactly one user", c.Tunnel.Protocol)
 			}
@@ -515,6 +527,9 @@ func (c *Config) Validate() error {
 	if c.Tunnel.AuthTimeout <= 0 {
 		return fmt.Errorf("auth_timeout must be positive")
 	}
+	if c.Tunnel.HandshakeStepTimeout <= 0 {
+		return fmt.Errorf("handshake_step_timeout must be positive")
+	}
 	if c.Tunnel.DialTimeout <= 0 {
 		return fmt.Errorf("dial_timeout must be positive")
 	}
@@ -531,7 +546,7 @@ func (c *Config) Validate() error {
 		if err := validateLimitConfig(c.Limit); err != nil {
 			return err
 		}
-		if c.Tunnel.ReplayCacheCapacity <= 0 {
+		if protocolUsesReplayCache(c.Tunnel.Protocol) && c.Tunnel.ReplayCacheCapacity <= 0 {
 			return fmt.Errorf("replay_cache_capacity must be positive")
 		}
 	}
@@ -539,6 +554,21 @@ func (c *Config) Validate() error {
 		return err
 	}
 	return nil
+}
+
+// protocolRequiresUsers 报告协议是否使用用户表认证。
+func protocolRequiresUsers(protocol Protocol) bool {
+	switch protocol {
+	case ProtocolASP, ProtocolASPTLS, ProtocolHASP, ProtocolHASPTLS:
+		return true
+	default:
+		return false
+	}
+}
+
+// protocolUsesReplayCache 报告协议是否使用时间戳重放缓存。
+func protocolUsesReplayCache(protocol Protocol) bool {
+	return protocol == ProtocolASP || protocol == ProtocolASPTLS
 }
 
 // validateAcceptTime 校验 accept_time 的秒数范围。

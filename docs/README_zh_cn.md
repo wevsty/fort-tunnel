@@ -10,7 +10,7 @@ fort-tunnel 也可以为非加密服务提供安全的加密隧道。
 客户端应用
    │
    ▼
-[fort-tunnel client 模式] ── ASP / ASPTLS / TLS ──▶ [fort-tunnel server 模式] ──▶ 真实服务
+[fort-tunnel client 模式] ── ASP / ASPTLS / HASP / HASPTLS / TLS ──▶ [fort-tunnel server 模式] ──▶ 真实服务
 ```
 
 ## 项目优势
@@ -31,6 +31,8 @@ fort-tunnel 也可以为非加密服务提供安全的加密隧道。
 | `tcp` | 无 | 无 | 纯TCP转发 |
 | `asp` | 有 | 无 | 仅进行用户验证，适合后端协议本身已有加密的场景，例如 SSH |
 | `asptls` | 有 | TLS 1.3 | 兼顾用户验证和数据加密需求 |
+| `hasp` | 有 | 无 | 不依赖可靠时钟的 HASP 握手认证，仅进行用户验证 |
+| `hasptls` | 有 | TLS 1.3 | 不依赖可靠时钟的 HASP 认证与数据加密 |
 | `tls` | 无 | TLS 1.3 | 透明 TLS，可为不支持TLS的服务附加TLS |
 
 ## 工作模式
@@ -64,19 +66,27 @@ go test ./...
 
 ```bash
 $ go test ./... -cover
-        fort-tunnel             coverage: 0.0% of statements
-ok      fort-tunnel/cmd (cached)        coverage: 100.0% of statements
-ok      fort-tunnel/internal/access     (cached)        coverage: 100.0% of statements
-ok      fort-tunnel/internal/asp        (cached)        coverage: 100.0% of statements
-ok      fort-tunnel/internal/asptls     (cached)        coverage: 100.0% of statements
-ok      fort-tunnel/internal/auth       (cached)        coverage: 100.0% of statements
-ok      fort-tunnel/internal/config     (cached)        coverage: 100.0% of statements
-ok      fort-tunnel/internal/limit      (cached)        coverage: 100.0% of statements
-ok      fort-tunnel/internal/logging    (cached)        coverage: 100.0% of statements
-ok      fort-tunnel/internal/proxy      (cached)        coverage: 100.0% of statements
-ok      fort-tunnel/internal/ttlcache   (cached)        coverage: 100.0% of statements
-ok      fort-tunnel/internal/tunnel     (cached)        coverage: 100.0% of statements
-ok      fort-tunnel/internal/version    (cached)        coverage: 100.0% of statements
+        fort-tunnel                       coverage: 0.0% of statements
+ok      fort-tunnel/cmd                   coverage: 100.0% of statements
+ok      fort-tunnel/internal/access       coverage: 100.0% of statements
+ok      fort-tunnel/internal/asp          coverage: 100.0% of statements
+ok      fort-tunnel/internal/asptls       coverage: 100.0% of statements
+ok      fort-tunnel/internal/auth         coverage: 100.0% of statements
+ok      fort-tunnel/internal/config       coverage: 100.0% of statements
+ok      fort-tunnel/internal/hashspec     coverage: 100.0% of statements
+ok      fort-tunnel/internal/hasp         coverage: 100.0% of statements
+ok      fort-tunnel/internal/hasptls      coverage: 100.0% of statements
+ok      fort-tunnel/internal/identity     coverage: 100.0% of statements
+ok      fort-tunnel/internal/limit        coverage: 100.0% of statements
+ok      fort-tunnel/internal/logging      coverage: 100.0% of statements
+ok      fort-tunnel/internal/netutil      coverage: 100.0% of statements
+ok      fort-tunnel/internal/proxy        coverage: 100.0% of statements
+ok      fort-tunnel/internal/tlsidentity  coverage: 100.0% of statements
+ok      fort-tunnel/internal/tlsproxy     coverage: 100.0% of statements
+ok      fort-tunnel/internal/tlsupgrade   coverage: 100.0% of statements
+ok      fort-tunnel/internal/ttlcache     coverage: 100.0% of statements
+ok      fort-tunnel/internal/tunnel       coverage: 100.0% of statements
+ok      fort-tunnel/internal/version      coverage: 100.0% of statements
 ```
 
 ## 快速开始
@@ -157,6 +167,7 @@ cert_hash: "sha256:abcdef..."
 
 ```text
 [WARN] asp authentication failure: event=auth_failure remote_ip=192.0.1.10 protocol=asp reason=bad_hmac
+[WARN] hasp authentication failure: event=auth_failure remote_ip=192.0.1.11 protocol=hasp reason=bad_hmac
 [WARN] tls handshake failure: event=tls_handshake_failure remote_ip=2001:db8::1 protocol=asptls reason=handshake_failed
 [WARN] ip blocked: event=ip_blocked remote_ip=192.0.1.10 prefix=192.0.1.10/32 duration=5m0s reason=asp_authentication_failure
 ```
@@ -166,6 +177,7 @@ cert_hash: "sha256:abcdef..."
 ```ini
 [Definition]
 failregex = ^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} \[WARN\] asp authentication failure: .*remote_ip=<HOST>.*$
+            ^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} \[WARN\] hasp authentication failure: .*remote_ip=<HOST>.*$
             ^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} \[WARN\] tls handshake failure: .*remote_ip=<HOST>.*$
 ignoreregex =
 ```
@@ -174,6 +186,8 @@ ignoreregex =
 
 - [`docs/spec/protocol_asp.md`](spec/protocol_asp.md)：ASP 协议
 - [`docs/spec/protocol_asp_tls.md`](spec/protocol_asp_tls.md)：ASPTLS 协议
+- [`docs/spec/protocol_hasp.md`](spec/protocol_hasp.md)：HASP 协议
+- [`docs/spec/protocol_hasp_tls.md`](spec/protocol_hasp_tls.md)：HASPTLS 协议
 
 ## License
 

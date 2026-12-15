@@ -8,13 +8,17 @@ import (
 	"io"
 	"net"
 	"time"
+
+	"fort-tunnel/internal/hashspec"
+	"fort-tunnel/internal/identity"
+	"fort-tunnel/internal/netutil"
 )
 
 // DialerOptions 配置客户端 ASP 拨号器。
 type DialerOptions struct {
 	BaseDialer  *net.Dialer
-	Hash        HashSpec
-	Identity    Identity
+	Hash        hashspec.Spec
+	Identity    identity.Identity
 	AuthTimeout time.Duration
 	Now         func() time.Time
 	Random      io.Reader
@@ -23,8 +27,8 @@ type DialerOptions struct {
 // Dialer 实现客户端 ASP 认证拨号，并满足 tunnel.ConnDialer。
 type Dialer struct {
 	baseDialer  *net.Dialer
-	hash        HashSpec
-	identity    Identity
+	hash        hashspec.Spec
+	identity    identity.Identity
 	authTimeout time.Duration
 	now         func() time.Time
 	random      io.Reader
@@ -32,7 +36,7 @@ type Dialer struct {
 
 // NewDialer 创建客户端 ASP 拨号器。
 func NewDialer(options DialerOptions) (*Dialer, error) {
-	if options.Hash.New == nil || options.Hash.Size < AuthHashSize {
+	if !options.Hash.Valid() {
 		return nil, fmt.Errorf("invalid hash spec")
 	}
 	if options.Identity.Name == "" || len(options.Identity.Secret) == 0 {
@@ -89,8 +93,8 @@ func (d *Dialer) authenticate(ctx context.Context, conn net.Conn) error {
 	}
 
 	publicMessage := buildPublicMessage(salt, uint64(timestamp), d.identity.UserID)
-	authHash := computeAuthHash(d.hash, d.identity.Secret, publicMessage)
-	raw := assembleDataFrame(salt, uint64(timestamp), d.identity.UserID, authHash)
+	authHMAC := computeAuthHMAC(d.hash, d.identity.Secret, publicMessage)
+	raw := assembleAuthFrame(salt, uint64(timestamp), d.identity.UserID, authHMAC)
 
 	stop := context.AfterFunc(ctx, func() {
 		_ = conn.Close()
@@ -100,7 +104,7 @@ func (d *Dialer) authenticate(ctx context.Context, conn net.Conn) error {
 	if err := conn.SetWriteDeadline(time.Now().Add(d.authTimeout)); err != nil {
 		return fmt.Errorf("set ASP auth deadline: %w", err)
 	}
-	if err := writeFull(conn, raw[:]); err != nil {
+	if err := netutil.WriteFull(conn, raw[:]); err != nil {
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return ctxErr
 		}
@@ -108,18 +112,6 @@ func (d *Dialer) authenticate(ctx context.Context, conn net.Conn) error {
 	}
 	if err := conn.SetWriteDeadline(time.Time{}); err != nil {
 		return fmt.Errorf("clear ASP auth deadline: %w", err)
-	}
-	return nil
-}
-
-// writeFull 写满整个缓冲区。
-func writeFull(conn net.Conn, data []byte) error {
-	for len(data) > 0 {
-		written, err := conn.Write(data)
-		if err != nil {
-			return err
-		}
-		data = data[written:]
 	}
 	return nil
 }

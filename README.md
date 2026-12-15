@@ -10,7 +10,7 @@ It can also wrap a non-encrypted service in a secure encrypted tunnel.
 client application
    │
    ▼
-[fort-tunnel client mode] ── ASP / ASPTLS / TLS ──▶ [fort-tunnel server mode] ──▶ real service
+[fort-tunnel client mode] ── ASP / ASPTLS / HASP / HASPTLS / TLS ──▶ [fort-tunnel server mode] ──▶ real service
 ```
 
 ## Project advantages
@@ -31,6 +31,8 @@ client application
 | `tcp` | none | none | Plain TCP forwarding |
 | `asp` | yes | none | User authentication only; suits backends that already encrypt, such as SSH |
 | `asptls` | yes | TLS 1.3 | User authentication plus data encryption |
+| `hasp` | yes | none | Clock-independent HASP handshake authentication only |
+| `hasptls` | yes | TLS 1.3 | Clock-independent HASP authentication plus data encryption |
 | `tls` | none | TLS 1.3 | Transparent TLS; adds TLS to services that do not support it |
 
 ## Operating modes
@@ -64,19 +66,27 @@ go test ./...
 
 ```bash
 $ go test ./... -cover
-        fort-tunnel             coverage: 0.0% of statements
-ok      fort-tunnel/cmd (cached)        coverage: 100.0% of statements
-ok      fort-tunnel/internal/access     (cached)        coverage: 100.0% of statements
-ok      fort-tunnel/internal/asp        (cached)        coverage: 100.0% of statements
-ok      fort-tunnel/internal/asptls     (cached)        coverage: 100.0% of statements
-ok      fort-tunnel/internal/auth       (cached)        coverage: 100.0% of statements
-ok      fort-tunnel/internal/config     (cached)        coverage: 100.0% of statements
-ok      fort-tunnel/internal/limit      (cached)        coverage: 100.0% of statements
-ok      fort-tunnel/internal/logging    (cached)        coverage: 100.0% of statements
-ok      fort-tunnel/internal/proxy      (cached)        coverage: 100.0% of statements
-ok      fort-tunnel/internal/ttlcache   (cached)        coverage: 100.0% of statements
-ok      fort-tunnel/internal/tunnel     (cached)        coverage: 100.0% of statements
-ok      fort-tunnel/internal/version    (cached)        coverage: 100.0% of statements
+        fort-tunnel                       coverage: 0.0% of statements
+ok      fort-tunnel/cmd                   coverage: 100.0% of statements
+ok      fort-tunnel/internal/access       coverage: 100.0% of statements
+ok      fort-tunnel/internal/asp          coverage: 100.0% of statements
+ok      fort-tunnel/internal/asptls       coverage: 100.0% of statements
+ok      fort-tunnel/internal/auth         coverage: 100.0% of statements
+ok      fort-tunnel/internal/config       coverage: 100.0% of statements
+ok      fort-tunnel/internal/hashspec     coverage: 100.0% of statements
+ok      fort-tunnel/internal/hasp         coverage: 100.0% of statements
+ok      fort-tunnel/internal/hasptls      coverage: 100.0% of statements
+ok      fort-tunnel/internal/identity     coverage: 100.0% of statements
+ok      fort-tunnel/internal/limit        coverage: 100.0% of statements
+ok      fort-tunnel/internal/logging      coverage: 100.0% of statements
+ok      fort-tunnel/internal/netutil      coverage: 100.0% of statements
+ok      fort-tunnel/internal/proxy        coverage: 100.0% of statements
+ok      fort-tunnel/internal/tlsidentity  coverage: 100.0% of statements
+ok      fort-tunnel/internal/tlsproxy     coverage: 100.0% of statements
+ok      fort-tunnel/internal/tlsupgrade   coverage: 100.0% of statements
+ok      fort-tunnel/internal/ttlcache     coverage: 100.0% of statements
+ok      fort-tunnel/internal/tunnel       coverage: 100.0% of statements
+ok      fort-tunnel/internal/version      coverage: 100.0% of statements
 ```
 
 ## Quick start
@@ -159,6 +169,7 @@ Key log lines that can be parsed:
 
 ```text
 [WARN] asp authentication failure: event=auth_failure remote_ip=192.0.1.10 protocol=asp reason=bad_hmac
+[WARN] hasp authentication failure: event=auth_failure remote_ip=192.0.1.11 protocol=hasp reason=bad_hmac
 [WARN] tls handshake failure: event=tls_handshake_failure remote_ip=2001:db8::1 protocol=asptls reason=handshake_failed
 [WARN] ip blocked: event=ip_blocked remote_ip=192.0.1.10 prefix=192.0.1.10/32 duration=5m0s reason=asp_authentication_failure
 ```
@@ -168,6 +179,7 @@ Example filter:
 ```ini
 [Definition]
 failregex = ^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} \[WARN\] asp authentication failure: .*remote_ip=<HOST>.*$
+            ^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} \[WARN\] hasp authentication failure: .*remote_ip=<HOST>.*$
             ^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} \[WARN\] tls handshake failure: .*remote_ip=<HOST>.*$
 ignoreregex =
 ```
@@ -176,6 +188,8 @@ ignoreregex =
 
 - [`docs/spec/protocol_asp.md`](docs/spec/protocol_asp.md): the ASP protocol
 - [`docs/spec/protocol_asp_tls.md`](docs/spec/protocol_asp_tls.md): the ASPTLS protocol
+- [`docs/spec/protocol_hasp.md`](docs/spec/protocol_hasp.md): the HASP protocol
+- [`docs/spec/protocol_hasp_tls.md`](docs/spec/protocol_hasp_tls.md): the HASPTLS protocol
 
 ## License
 

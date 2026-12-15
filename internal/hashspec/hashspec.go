@@ -1,4 +1,4 @@
-package asp
+package hashspec
 
 import (
 	"crypto/sha256"
@@ -11,40 +11,47 @@ import (
 	"golang.org/x/crypto/blake2b"
 )
 
-// HashSpec 描述 ASP/ASPTLS 启动时固定的哈希算法。
-type HashSpec struct {
+// MinSize 是协议允许的最小哈希输出长度。
+const MinSize = 32
+
+// Spec 描述启动时固定的哈希算法。
+type Spec struct {
 	Name string
 	Size int
 	New  func() hash.Hash
 }
 
-// NewHashSpec 根据配置值构造哈希算法；空值和 auto 等价于 blake2b-256。
-// 所有支持的算法输出长度均不低于 AUTH_HASH 长度。
-func NewHashSpec(name string) (HashSpec, error) {
+// Valid 报告哈希算法规格是否可用。
+func (s Spec) Valid() bool {
+	return s.New != nil && s.Size >= MinSize
+}
+
+// New 根据配置值构造哈希算法；空值和 auto 等价于 blake2b-256。
+func New(name string) (Spec, error) {
 	normalized := strings.ToLower(strings.TrimSpace(name))
 
-	var spec HashSpec
+	var spec Spec
 	switch normalized {
 	case "", "auto", "blake2b-256":
-		spec = HashSpec{Name: "blake2b-256", New: newBlake2b256}
+		spec = Spec{Name: "blake2b-256", New: newBlake2b256}
 	case "blake2b-384":
-		spec = HashSpec{Name: "blake2b-384", New: newBlake2b384}
+		spec = Spec{Name: "blake2b-384", New: newBlake2b384}
 	case "blake2b-512":
-		spec = HashSpec{Name: "blake2b-512", New: newBlake2b512}
+		spec = Spec{Name: "blake2b-512", New: newBlake2b512}
 	case "sha256":
-		spec = HashSpec{Name: "sha256", New: sha256.New}
+		spec = Spec{Name: "sha256", New: sha256.New}
 	case "sha384":
-		spec = HashSpec{Name: "sha384", New: sha512.New384}
+		spec = Spec{Name: "sha384", New: sha512.New384}
 	case "sha512":
-		spec = HashSpec{Name: "sha512", New: sha512.New}
+		spec = Spec{Name: "sha512", New: sha512.New}
 	case "sha3-256":
-		spec = HashSpec{Name: "sha3-256", New: newSHA3_256}
+		spec = Spec{Name: "sha3-256", New: newSHA3_256}
 	case "sha3-384":
-		spec = HashSpec{Name: "sha3-384", New: newSHA3_384}
+		spec = Spec{Name: "sha3-384", New: newSHA3_384}
 	case "sha3-512":
-		spec = HashSpec{Name: "sha3-512", New: newSHA3_512}
+		spec = Spec{Name: "sha3-512", New: newSHA3_512}
 	default:
-		return HashSpec{}, fmt.Errorf("unsupported hash algorithm %q", name)
+		return Spec{}, fmt.Errorf("unsupported hash algorithm %q", name)
 	}
 
 	spec.Size = spec.New().Size()

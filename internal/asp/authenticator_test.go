@@ -62,10 +62,10 @@ func mustRegistry(t *testing.T, spec HashSpec, users []auth.User) *Registry {
 }
 
 // makeFrame 生成指定 salt 与时间戳的合法认证帧。
-func makeFrame(spec HashSpec, identity Identity, salt [SaltSize]byte, timestamp uint64) [DataFrameSize]byte {
+func makeFrame(spec HashSpec, identity Identity, salt [SaltSize]byte, timestamp uint64) [AuthFrameSize]byte {
 	publicMessage := buildPublicMessage(salt, timestamp, identity.UserID)
-	authHash := computeAuthHash(spec, identity.Secret, publicMessage)
-	return assembleDataFrame(salt, timestamp, identity.UserID, authHash)
+	authHMAC := computeAuthHMAC(spec, identity.Secret, publicMessage)
+	return assembleAuthFrame(salt, timestamp, identity.UserID, authHMAC)
 }
 
 // newTestAuthenticator 创建测试用认证器。
@@ -95,7 +95,7 @@ func unixSeconds(t time.Time) uint64 {
 }
 
 // runHandshake 在本地管道上执行一次认证并返回结果。
-func runHandshake(t *testing.T, authenticator *Authenticator, frame [DataFrameSize]byte) error {
+func runHandshake(t *testing.T, authenticator *Authenticator, frame [AuthFrameSize]byte) error {
 	t.Helper()
 
 	serverConn, clientConn := net.Pipe()
@@ -180,7 +180,7 @@ func TestAuthenticatorRejectsInvalidFrames(t *testing.T) {
 
 	valid := makeFrame(spec, identity, testSalt(1), unixSeconds(now))
 	badMAC := valid
-	badMAC[authHashOffset] ^= 0xff
+	badMAC[authHMACOffset] ^= 0xff
 
 	unknown := mustIdentity(t, spec, "bob", "bob-secret")
 	unknownFrame := makeFrame(spec, unknown, testSalt(2), unixSeconds(now))
@@ -189,11 +189,11 @@ func TestAuthenticatorRejectsInvalidFrames(t *testing.T) {
 	dummySalt := testSalt(5)
 	dummyTimestamp := unixSeconds(now)
 	dummyMessage := buildPublicMessage(dummySalt, dummyTimestamp, unknown.UserID)
-	dummyFrame := assembleDataFrame(
+	dummyFrame := assembleAuthFrame(
 		dummySalt,
 		dummyTimestamp,
 		unknown.UserID,
-		computeAuthHash(spec, authenticator.dummySecret, dummyMessage),
+		computeAuthHMAC(spec, authenticator.dummySecret, dummyMessage),
 	)
 
 	oldFrame := makeFrame(spec, identity, testSalt(3), unixSeconds(now)-61)
@@ -201,7 +201,7 @@ func TestAuthenticatorRejectsInvalidFrames(t *testing.T) {
 
 	cases := []struct {
 		name  string
-		frame [DataFrameSize]byte
+		frame [AuthFrameSize]byte
 	}{
 		{name: "unknown user", frame: unknownFrame},
 		{name: "unknown user with dummy mac", frame: dummyFrame},
@@ -427,7 +427,7 @@ func TestAuthenticatorLogsStableFields(t *testing.T) {
 		}
 
 		frame := makeFrame(spec, identity, testSalt(1), unixSeconds(now))
-		frame[authHashOffset] ^= 0xff
+		frame[authHMACOffset] ^= 0xff
 
 		serverConn, clientConn := net.Pipe()
 		defer serverConn.Close()
@@ -542,7 +542,7 @@ func TestAuthenticationFailureLogsAreNotRateLimited(t *testing.T) {
 	const attempts = 5
 	for i := 0; i < attempts; i++ {
 		frame := makeFrame(spec, identity, testSalt(byte(i+20)), unixSeconds(now))
-		frame[authHashOffset] ^= 0xff
+		frame[authHMACOffset] ^= 0xff
 		if err := runHandshake(t, authenticator, frame); !errors.Is(err, ErrAuthentication) {
 			t.Fatalf("attempt %d error = %v", i, err)
 		}

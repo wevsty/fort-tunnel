@@ -1,4 +1,4 @@
-package asptls
+package tlsidentity
 
 import (
 	"crypto/ed25519"
@@ -12,15 +12,10 @@ import (
 	"math/big"
 	"time"
 
-	"fort-tunnel/internal/asp"
+	"fort-tunnel/internal/hashspec"
 )
 
 const (
-	// LabelTLSIdentitySalt 是 ASPTLS 身份派生的 HKDF salt。
-	LabelTLSIdentitySalt = "ASPTLS-v1-salt"
-	// LabelTLSIdentityInfo 是 ASPTLS 身份派生的 HKDF info 前缀。
-	LabelTLSIdentityInfo = "ASPTLS-v1-info"
-
 	// identityCommonName 是证书主体与签发者名称。
 	identityCommonName = "tunnel-identity"
 	// identityServerName 是证书 DNS 名称与 TLS ServerName。
@@ -36,28 +31,33 @@ var (
 	identityNotAfter = time.Date(9999, 12, 31, 23, 59, 59, 0, time.UTC)
 )
 
-// Credentials 是单个用户派生出的证书与信任根。
+// Credentials 是从 MAIN_SECRET 派生出的证书与信任根。
 type Credentials struct {
 	Certificate tls.Certificate
 	Roots       *x509.CertPool
 }
 
-// BuildCredentials 从 MAIN_SECRET 与 USER_ID 确定性派生 Ed25519 证书。
-// 客户端与服务端对同一用户会得到逐字节相同的 DER。
-func BuildCredentials(spec asp.HashSpec, identity asp.Identity) (*Credentials, error) {
-	if spec.New == nil || spec.Size < asp.AuthHashSize {
+// Build 按协议标签从 MAIN_SECRET 与 USER_ID 确定性派生 Ed25519 证书。
+// 两端对同一用户、同一标签会得到逐字节相同的 DER。
+func Build(spec hashspec.Spec, protocolTag string, mainSecret []byte, userID uint64) (*Credentials, error) {
+	if !spec.Valid() {
 		return nil, fmt.Errorf("invalid hash spec")
 	}
-	if len(identity.Secret) == 0 {
+	if protocolTag == "" {
+		return nil, fmt.Errorf("protocol tag is empty")
+	}
+	if len(mainSecret) == 0 {
 		return nil, fmt.Errorf("identity secret is empty")
 	}
 
-	info := make([]byte, 0, len(LabelTLSIdentityInfo)+8)
-	info = append(info, LabelTLSIdentityInfo...)
-	info = binary.BigEndian.AppendUint64(info, identity.UserID)
+	salt := []byte(protocolTag + "-salt")
+	info := make([]byte, 0, len(protocolTag)+len("-info-")+8)
+	info = append(info, protocolTag...)
+	info = append(info, "-info-"...)
+	info = binary.BigEndian.AppendUint64(info, userID)
 
-	// 固定派生 32 字节，参数均在内部受限，不会返回错误。
-	seed, _ := hkdf.Key(spec.New, identity.Secret, []byte(LabelTLSIdentitySalt), string(info), ed25519.SeedSize)
+	// 固定派生 32 字节，参数均已校验，hkdf.Key 不会返回错误。
+	seed, _ := hkdf.Key(spec.New, mainSecret, salt, string(info), ed25519.SeedSize)
 
 	privateKey := ed25519.NewKeyFromSeed(seed)
 	template := identityTemplate()
@@ -99,13 +99,11 @@ func identityTemplate() *x509.Certificate {
 	}
 }
 
-// curvePreferences 是 ASPTLS 固定使用的密钥交换组。
-// 当前直接使用 Go 提供的最强混合组 SecP384r1MLKEM1024（P-384 + ML-KEM-1024）。
-// 项目尚未发布，不存在旧客户端兼容负担；如需回退能力，再加入 tls.X25519MLKEM768 或 tls.X25519。
+// curvePreferences 是派生身份协议固定使用的密钥交换组。
 var curvePreferences = []tls.CurveID{tls.SecP384r1MLKEM1024}
 
-// clientTLSConfig 构造 ASPTLS 客户端 TLS 1.3 配置。
-func clientTLSConfig(credentials *Credentials) *tls.Config {
+// ClientConfig 构造双向派生证书客户端 TLS 1.3 配置。
+func ClientConfig(credentials *Credentials) *tls.Config {
 	return &tls.Config{
 		MinVersion:         tls.VersionTLS13,
 		MaxVersion:         tls.VersionTLS13,
@@ -117,8 +115,8 @@ func clientTLSConfig(credentials *Credentials) *tls.Config {
 	}
 }
 
-// serverTLSConfig 构造 ASPTLS 服务端 TLS 1.3 双向认证配置。
-func serverTLSConfig(credentials *Credentials) *tls.Config {
+// ServerConfig 构造双向派生证书服务端 TLS 1.3 配置。
+func ServerConfig(credentials *Credentials) *tls.Config {
 	return &tls.Config{
 		MinVersion:             tls.VersionTLS13,
 		MaxVersion:             tls.VersionTLS13,

@@ -42,7 +42,7 @@ func TestDialerWritesFixedFrame(t *testing.T) {
 	}()
 
 	_ = serverConn.SetReadDeadline(time.Now().Add(2 * time.Second))
-	var raw [DataFrameSize]byte
+	var raw [AuthFrameSize]byte
 	if _, err := io.ReadFull(serverConn, raw[:]); err != nil {
 		t.Fatalf("read frame: %v", err)
 	}
@@ -75,12 +75,12 @@ func TestDialContextAuthenticates(t *testing.T) {
 		}
 		defer conn.Close()
 
-		var raw [DataFrameSize]byte
+		var raw [AuthFrameSize]byte
 		if _, err := io.ReadFull(conn, raw[:]); err != nil {
 			serverResult <- err
 			return
 		}
-		frame, err := parseDataFrame(raw[:])
+		frame, err := parseAuthFrame(raw[:])
 		if err != nil {
 			serverResult <- err
 			return
@@ -90,8 +90,8 @@ func TestDialContextAuthenticates(t *testing.T) {
 			return
 		}
 		publicMessage := buildPublicMessage(frame.salt, frame.timestamp, frame.userID)
-		expected := computeAuthHash(spec, identity.Secret, publicMessage)
-		if !hmac.Equal(expected[:], frame.authHash[:]) {
+		expected := computeAuthHMAC(spec, identity.Secret, publicMessage)
+		if !hmac.Equal(expected[:], frame.authHMAC[:]) {
 			serverResult <- errors.New("auth hash mismatch")
 			return
 		}

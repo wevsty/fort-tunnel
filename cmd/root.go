@@ -17,8 +17,13 @@ import (
 	"fort-tunnel/internal/asptls"
 	"fort-tunnel/internal/auth"
 	"fort-tunnel/internal/config"
+	"fort-tunnel/internal/hashspec"
+	"fort-tunnel/internal/hasp"
+	"fort-tunnel/internal/hasptls"
+	"fort-tunnel/internal/identity"
 	"fort-tunnel/internal/limit"
 	"fort-tunnel/internal/logging"
+	"fort-tunnel/internal/tlsproxy"
 	"fort-tunnel/internal/tunnel"
 	"fort-tunnel/internal/version"
 )
@@ -28,8 +33,10 @@ const minSecretBytes = 32
 
 // 构造器变量便于测试注入失败路径，同时保留 fail-closed 的错误处理。
 var (
-	newASPTLSServer = asptls.NewServer
-	newASPTLSClient = asptls.NewClient
+	newASPTLSServer  = asptls.NewServer
+	newASPTLSClient  = asptls.NewClient
+	newHASPTLSServer = hasptls.NewServer
+	newHASPTLSClient = hasptls.NewClient
 )
 
 // rootCmd 是程序入口；run 子命令负责启动隧道。
@@ -106,11 +113,11 @@ func runWith(ctx context.Context, listen listenFunc, serve serveFunc) error {
 	if cfg.Tunnel.Protocol == config.ProtocolTCP {
 		logger.WarnContext(ctx, "tcp protocol provides no authentication or encryption")
 	}
-	if cfg.Tunnel.Protocol == config.ProtocolASP || cfg.Tunnel.Protocol == config.ProtocolASPTLS {
+	if protocolUsesUsers(cfg.Tunnel.Protocol) {
 		warnWeakSecrets(ctx, cfg.Tunnel.Users, logger)
-		if mode == config.ModeServer {
-			warnReplayCacheCapacity(ctx, cfg.Tunnel.ReplayCacheCapacity, logger)
-		}
+	}
+	if mode == config.ModeServer && (cfg.Tunnel.Protocol == config.ProtocolASP || cfg.Tunnel.Protocol == config.ProtocolASPTLS) {
+		warnReplayCacheCapacity(ctx, cfg.Tunnel.ReplayCacheCapacity, logger)
 	}
 
 	dialer, handshaker, err := buildConnectors(cfg, mode, logger)
@@ -168,24 +175,12 @@ func buildConnectors(cfg *config.Config, mode config.Mode, logger *slog.Logger) 
 		return tunnel.TCPDialer{Timeout: cfg.Tunnel.DialTimeout}, nil, nil
 
 	case config.ProtocolASP:
-		spec, err := asp.NewHashSpec(string(cfg.Tunnel.HashAlgorithm))
+		spec, err := hashspec.New(string(cfg.Tunnel.HashAlgorithm))
 		if err != nil {
 			return nil, nil, err
 		}
 		if mode == config.ModeServer {
-			registry, err := asp.NewRegistry(spec, cfg.Tunnel.Users)
-			if err != nil {
-				return nil, nil, err
-			}
-			authenticator, err := asp.NewAuthenticator(asp.AuthenticatorOptions{
-				Hash:        spec,
-				Registry:    registry,
-				Protocol:    "asp",
-				AcceptTime:  cfg.Tunnel.AcceptTime,
-				Capacity:    cfg.Tunnel.ReplayCacheCapacity,
-				AuthTimeout: cfg.Tunnel.AuthTimeout,
-				Logger:      logger,
-			})
+			authenticator, err := buildASPAuthenticator(cfg, spec, "asp", logger)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -194,14 +189,14 @@ func buildConnectors(cfg *config.Config, mode config.Mode, logger *slog.Logger) 
 		if len(cfg.Tunnel.Users) != 1 {
 			return nil, nil, fmt.Errorf("client asp requires exactly one user")
 		}
-		identity, err := asp.NewIdentity(spec, cfg.Tunnel.Users[0])
+		user, err := identity.New(spec, cfg.Tunnel.Users[0])
 		if err != nil {
 			return nil, nil, err
 		}
 		dialer, err := asp.NewDialer(asp.DialerOptions{
 			BaseDialer:  &net.Dialer{Timeout: cfg.Tunnel.DialTimeout},
 			Hash:        spec,
-			Identity:    identity,
+			Identity:    user,
 			AuthTimeout: cfg.Tunnel.AuthTimeout,
 		})
 		if err != nil {
@@ -210,24 +205,12 @@ func buildConnectors(cfg *config.Config, mode config.Mode, logger *slog.Logger) 
 		return dialer, nil, nil
 
 	case config.ProtocolASPTLS:
-		spec, err := asp.NewHashSpec(string(cfg.Tunnel.HashAlgorithm))
+		spec, err := hashspec.New(string(cfg.Tunnel.HashAlgorithm))
 		if err != nil {
 			return nil, nil, err
 		}
 		if mode == config.ModeServer {
-			registry, err := asp.NewRegistry(spec, cfg.Tunnel.Users)
-			if err != nil {
-				return nil, nil, err
-			}
-			authenticator, err := asp.NewAuthenticator(asp.AuthenticatorOptions{
-				Hash:        spec,
-				Registry:    registry,
-				Protocol:    "asptls",
-				AcceptTime:  cfg.Tunnel.AcceptTime,
-				Capacity:    cfg.Tunnel.ReplayCacheCapacity,
-				AuthTimeout: cfg.Tunnel.AuthTimeout,
-				Logger:      logger,
-			})
+			authenticator, err := buildASPAuthenticator(cfg, spec, "asptls", logger)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -245,14 +228,14 @@ func buildConnectors(cfg *config.Config, mode config.Mode, logger *slog.Logger) 
 		if len(cfg.Tunnel.Users) != 1 {
 			return nil, nil, fmt.Errorf("client asptls requires exactly one user")
 		}
-		identity, err := asp.NewIdentity(spec, cfg.Tunnel.Users[0])
+		user, err := identity.New(spec, cfg.Tunnel.Users[0])
 		if err != nil {
 			return nil, nil, err
 		}
 		aspDialer, err := asp.NewDialer(asp.DialerOptions{
 			BaseDialer:  &net.Dialer{Timeout: cfg.Tunnel.DialTimeout},
 			Hash:        spec,
-			Identity:    identity,
+			Identity:    user,
 			AuthTimeout: cfg.Tunnel.AuthTimeout,
 		})
 		if err != nil {
@@ -261,7 +244,87 @@ func buildConnectors(cfg *config.Config, mode config.Mode, logger *slog.Logger) 
 		client, err := newASPTLSClient(asptls.ClientOptions{
 			BaseDialer:  aspDialer,
 			Spec:        spec,
-			Identity:    identity,
+			Identity:    user,
+			AuthTimeout: cfg.Tunnel.AuthTimeout,
+		})
+		if err != nil {
+			return nil, nil, err
+		}
+		return client, nil, nil
+
+	case config.ProtocolHASP:
+		spec, err := hashspec.New(string(cfg.Tunnel.HashAlgorithm))
+		if err != nil {
+			return nil, nil, err
+		}
+		if mode == config.ModeServer {
+			authenticator, err := buildHASPAuthenticator(cfg, spec, "hasp", logger)
+			if err != nil {
+				return nil, nil, err
+			}
+			return tunnel.TCPDialer{Timeout: cfg.Tunnel.DialTimeout}, authenticator, nil
+		}
+		if len(cfg.Tunnel.Users) != 1 {
+			return nil, nil, fmt.Errorf("client hasp requires exactly one user")
+		}
+		user, err := identity.New(spec, cfg.Tunnel.Users[0])
+		if err != nil {
+			return nil, nil, err
+		}
+		dialer, err := hasp.NewDialer(hasp.DialerOptions{
+			BaseDialer:  &net.Dialer{Timeout: cfg.Tunnel.DialTimeout},
+			Hash:        spec,
+			Identity:    user,
+			AuthTimeout: cfg.Tunnel.AuthTimeout,
+			StepTimeout: cfg.Tunnel.HandshakeStepTimeout,
+		})
+		if err != nil {
+			return nil, nil, err
+		}
+		return dialer, nil, nil
+
+	case config.ProtocolHASPTLS:
+		spec, err := hashspec.New(string(cfg.Tunnel.HashAlgorithm))
+		if err != nil {
+			return nil, nil, err
+		}
+		if mode == config.ModeServer {
+			authenticator, err := buildHASPAuthenticator(cfg, spec, "hasptls", logger)
+			if err != nil {
+				return nil, nil, err
+			}
+			server, err := newHASPTLSServer(hasptls.ServerOptions{
+				Authenticator: authenticator,
+				Spec:          spec,
+				AuthTimeout:   cfg.Tunnel.AuthTimeout,
+				Logger:        logger,
+			})
+			if err != nil {
+				return nil, nil, err
+			}
+			return tunnel.TCPDialer{Timeout: cfg.Tunnel.DialTimeout}, server, nil
+		}
+		if len(cfg.Tunnel.Users) != 1 {
+			return nil, nil, fmt.Errorf("client hasptls requires exactly one user")
+		}
+		user, err := identity.New(spec, cfg.Tunnel.Users[0])
+		if err != nil {
+			return nil, nil, err
+		}
+		haspDialer, err := hasp.NewDialer(hasp.DialerOptions{
+			BaseDialer:  &net.Dialer{Timeout: cfg.Tunnel.DialTimeout},
+			Hash:        spec,
+			Identity:    user,
+			AuthTimeout: cfg.Tunnel.AuthTimeout,
+			StepTimeout: cfg.Tunnel.HandshakeStepTimeout,
+		})
+		if err != nil {
+			return nil, nil, err
+		}
+		client, err := newHASPTLSClient(hasptls.ClientOptions{
+			BaseDialer:  haspDialer,
+			Spec:        spec,
+			Identity:    user,
 			AuthTimeout: cfg.Tunnel.AuthTimeout,
 		})
 		if err != nil {
@@ -271,7 +334,7 @@ func buildConnectors(cfg *config.Config, mode config.Mode, logger *slog.Logger) 
 
 	case config.ProtocolTLS:
 		if mode == config.ModeServer {
-			server, err := asptls.NewStaticServer(asptls.StaticServerOptions{
+			server, err := tlsproxy.NewStaticServer(tlsproxy.StaticServerOptions{
 				CertFile:    cfg.Tunnel.TLS.CertFile,
 				KeyFile:     cfg.Tunnel.TLS.KeyFile,
 				AuthTimeout: cfg.Tunnel.AuthTimeout,
@@ -282,7 +345,7 @@ func buildConnectors(cfg *config.Config, mode config.Mode, logger *slog.Logger) 
 			}
 			return tunnel.TCPDialer{Timeout: cfg.Tunnel.DialTimeout}, server, nil
 		}
-		client, err := asptls.NewStaticClient(asptls.StaticClientOptions{
+		client, err := tlsproxy.NewStaticClient(tlsproxy.StaticClientOptions{
 			BaseDialer:           &net.Dialer{Timeout: cfg.Tunnel.DialTimeout},
 			CAFile:               cfg.Tunnel.TLS.CAFile,
 			ServerName:           cfg.Tunnel.TLS.ServerName,
@@ -300,6 +363,39 @@ func buildConnectors(cfg *config.Config, mode config.Mode, logger *slog.Logger) 
 	default:
 		return nil, nil, fmt.Errorf("protocol %q is not implemented yet", cfg.Tunnel.Protocol)
 	}
+}
+
+// buildASPAuthenticator 组装服务端 ASP 认证器。
+func buildASPAuthenticator(cfg *config.Config, spec hashspec.Spec, protocol string, logger *slog.Logger) (*asp.Authenticator, error) {
+	registry, err := identity.NewRegistry(spec, cfg.Tunnel.Users)
+	if err != nil {
+		return nil, err
+	}
+	return asp.NewAuthenticator(asp.AuthenticatorOptions{
+		Hash:        spec,
+		Registry:    registry,
+		Protocol:    protocol,
+		AcceptTime:  cfg.Tunnel.AcceptTime,
+		Capacity:    cfg.Tunnel.ReplayCacheCapacity,
+		AuthTimeout: cfg.Tunnel.AuthTimeout,
+		Logger:      logger,
+	})
+}
+
+// buildHASPAuthenticator 组装服务端 HASP 认证器。
+func buildHASPAuthenticator(cfg *config.Config, spec hashspec.Spec, protocol string, logger *slog.Logger) (*hasp.Authenticator, error) {
+	registry, err := identity.NewRegistry(spec, cfg.Tunnel.Users)
+	if err != nil {
+		return nil, err
+	}
+	return hasp.NewAuthenticator(hasp.AuthenticatorOptions{
+		Hash:        spec,
+		Registry:    registry,
+		Protocol:    protocol,
+		AuthTimeout: cfg.Tunnel.AuthTimeout,
+		StepTimeout: cfg.Tunnel.HandshakeStepTimeout,
+		Logger:      logger,
+	})
 }
 
 // buildGuard 构建服务端准入控制器，并启动黑名单重载与状态清理。
@@ -350,10 +446,24 @@ func handshakeFailureReason(protocol config.Protocol) string {
 		return "asp_authentication_failure"
 	case config.ProtocolASPTLS:
 		return "asptls_handshake_failure"
+	case config.ProtocolHASP:
+		return "hasp_authentication_failure"
+	case config.ProtocolHASPTLS:
+		return "hasptls_handshake_failure"
 	case config.ProtocolTLS:
 		return "tls_handshake_failure"
 	default:
 		return ""
+	}
+}
+
+// protocolUsesUsers 报告协议是否要求用户配置。
+func protocolUsesUsers(protocol config.Protocol) bool {
+	switch protocol {
+	case config.ProtocolASP, config.ProtocolASPTLS, config.ProtocolHASP, config.ProtocolHASPTLS:
+		return true
+	default:
+		return false
 	}
 }
 

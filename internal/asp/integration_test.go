@@ -202,7 +202,7 @@ func TestASPAuthBeforeBackendDial(t *testing.T) {
 
 	payloads := [][]byte{
 		[]byte("short garbage"),
-		make([]byte, DataFrameSize),
+		make([]byte, AuthFrameSize),
 	}
 	for _, payload := range payloads {
 		conn, err := net.DialTimeout("tcp", listener.Addr().String(), 5*time.Second)

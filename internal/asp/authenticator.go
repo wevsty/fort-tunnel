@@ -3,15 +3,16 @@ package asp
 import (
 	"context"
 	"crypto/hmac"
-	"crypto/rand"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
 	"net"
-	"net/netip"
 	"time"
 
+	"fort-tunnel/internal/hashspec"
+	"fort-tunnel/internal/identity"
+	"fort-tunnel/internal/netutil"
 	"fort-tunnel/internal/ttlcache"
 )
 
@@ -30,8 +31,8 @@ var ErrAuthentication = errors.New("authentication failed")
 
 // AuthenticatorOptions 配置服务端 ASP 认证器。
 type AuthenticatorOptions struct {
-	Hash        HashSpec
-	Registry    *Registry
+	Hash        hashspec.Spec
+	Registry    *identity.Registry
 	Protocol    string
 	AcceptTime  time.Duration
 	Capacity    int
@@ -42,8 +43,8 @@ type AuthenticatorOptions struct {
 
 // Authenticator 实现服务端 ASP 认证，并满足 tunnel.ConnHandshaker。
 type Authenticator struct {
-	hash        HashSpec
-	registry    *Registry
+	hash        hashspec.Spec
+	registry    *identity.Registry
 	protocol    string
 	acceptTime  time.Duration
 	authTimeout time.Duration
@@ -56,7 +57,7 @@ type Authenticator struct {
 
 // NewAuthenticator 创建服务端认证器。
 func NewAuthenticator(options AuthenticatorOptions) (*Authenticator, error) {
-	if options.Hash.New == nil || options.Hash.Size < AuthHashSize {
+	if !options.Hash.Valid() {
 		return nil, fmt.Errorf("invalid hash spec")
 	}
 	if options.Registry == nil {
@@ -96,11 +97,6 @@ func NewAuthenticator(options AuthenticatorOptions) (*Authenticator, error) {
 		return nil, fmt.Errorf("create replay cache: %w", err)
 	}
 
-	// 未知用户同样执行一次 HMAC，这里预生成与真实 MAIN_SECRET 等长的随机密钥。
-	dummySecret := make([]byte, options.Hash.New().Size())
-	// crypto/rand.Read 保证填满缓冲区，系统随机源不可用时直接终止进程。
-	_, _ = rand.Read(dummySecret)
-
 	return &Authenticator{
 		hash:        options.Hash,
 		registry:    options.Registry,
@@ -110,7 +106,7 @@ func NewAuthenticator(options AuthenticatorOptions) (*Authenticator, error) {
 		logger:      options.Logger,
 		now:         options.Now,
 		replayCache: replayCache,
-		dummySecret: dummySecret,
+		dummySecret: identity.NewDummySecret(options.Hash),
 	}, nil
 }
 
@@ -122,13 +118,13 @@ func (a *Authenticator) Handshake(ctx context.Context, conn net.Conn) (net.Conn,
 }
 
 // HandshakeIdentity 在完成认证的同时返回用户身份，供 ASPTLS 派生 TLS 证书。
-func (a *Authenticator) HandshakeIdentity(ctx context.Context, conn net.Conn) (net.Conn, Identity, error) {
+func (a *Authenticator) HandshakeIdentity(ctx context.Context, conn net.Conn) (net.Conn, identity.Identity, error) {
 	if conn == nil {
-		return nil, Identity{}, fmt.Errorf("connection is nil")
+		return nil, identity.Identity{}, fmt.Errorf("connection is nil")
 	}
 
 	if err := conn.SetReadDeadline(time.Now().Add(a.authTimeout)); err != nil {
-		return nil, Identity{}, fmt.Errorf("set ASP auth deadline: %w", err)
+		return nil, identity.Identity{}, fmt.Errorf("set ASP auth deadline: %w", err)
 	}
 
 	stop := context.AfterFunc(ctx, func() {
@@ -136,70 +132,70 @@ func (a *Authenticator) HandshakeIdentity(ctx context.Context, conn net.Conn) (n
 	})
 	defer stop()
 
-	var raw [DataFrameSize]byte
+	var raw [AuthFrameSize]byte
 	if _, err := io.ReadFull(conn, raw[:]); err != nil {
 		if ctxErr := ctx.Err(); ctxErr != nil {
-			return nil, Identity{}, ctxErr
+			return nil, identity.Identity{}, ctxErr
 		}
 		reason := reasonFrameIncomplete
-		if isTimeoutError(err) {
+		if netutil.IsTimeout(err) {
 			reason = reasonFrameTimeout
 		}
 		a.logFailure(ctx, conn, reason)
-		return nil, Identity{}, fmt.Errorf("%w: %s", ErrAuthentication, reason)
+		return nil, identity.Identity{}, fmt.Errorf("%w: %s", ErrAuthentication, reason)
 	}
 
-	frame := decodeDataFrame(raw)
+	frame := decodeAuthFrame(raw)
 
-	identity, ok := a.registry.Lookup(frame.userID)
+	user, ok := a.registry.Lookup(frame.userID)
 	publicMessage := buildPublicMessage(frame.salt, frame.timestamp, frame.userID)
 
 	// 未知用户也使用 dummySecret 执行同样的 HMAC 与比较，避免通过响应时间枚举用户名。
-	secret := identity.Secret
+	secret := user.Secret
 	if !ok {
 		secret = a.dummySecret
 	}
-	expected := computeAuthHash(a.hash, secret, publicMessage)
-	macOK := hmac.Equal(expected[:], frame.authHash[:])
+	expected := computeAuthHMAC(a.hash, secret, publicMessage)
+	macOK := hmac.Equal(expected[:], frame.authHMAC[:])
 
 	if !ok {
 		a.logFailure(ctx, conn, reasonUnknownUser)
-		return nil, Identity{}, fmt.Errorf("%w: %s", ErrAuthentication, reasonUnknownUser)
+		return nil, identity.Identity{}, fmt.Errorf("%w: %s", ErrAuthentication, reasonUnknownUser)
 	}
 
 	if !macOK {
 		a.logFailure(ctx, conn, reasonBadHMAC)
-		return nil, Identity{}, fmt.Errorf("%w: %s", ErrAuthentication, reasonBadHMAC)
+		return nil, identity.Identity{}, fmt.Errorf("%w: %s", ErrAuthentication, reasonBadHMAC)
 	}
 
 	now := a.now()
 	if !timestampWithin(frame.timestamp, now, a.acceptTime) {
 		a.logFailure(ctx, conn, reasonTimestamp)
-		return nil, Identity{}, fmt.Errorf("%w: %s", ErrAuthentication, reasonTimestamp)
+		return nil, identity.Identity{}, fmt.Errorf("%w: %s", ErrAuthentication, reasonTimestamp)
 	}
 
 	if !a.replayCache.AddIfAbsent(frame.salt, struct{}{}) {
 		a.logFailure(ctx, conn, reasonReplayAttack)
-		return nil, Identity{}, fmt.Errorf("%w: %w", ErrAuthentication, ErrReplay)
+		return nil, identity.Identity{}, fmt.Errorf("%w: %w", ErrAuthentication, ErrReplay)
 	}
 
 	if err := conn.SetReadDeadline(time.Time{}); err != nil {
-		return nil, Identity{}, fmt.Errorf("clear ASP auth deadline: %w", err)
+		return nil, identity.Identity{}, fmt.Errorf("clear ASP auth deadline: %w", err)
 	}
 
 	a.logger.DebugContext(ctx, "asp authentication success",
-		"user", identity.Name,
-		"remote_ip", remoteIP(conn.RemoteAddr()),
+		"user", user.Name,
+		"remote_ip", netutil.RemoteIP(conn.RemoteAddr()),
 		"protocol", a.protocol,
 	)
-	return conn, identity, nil
+	return conn, user, nil
 }
 
 // logFailure 输出 fail2ban 可解析的认证失败日志。
 func (a *Authenticator) logFailure(ctx context.Context, conn net.Conn, reason string) {
 	a.logger.WarnContext(ctx, "asp authentication failure",
 		"event", "auth_failure",
-		"remote_ip", remoteIP(conn.RemoteAddr()),
+		"remote_ip", netutil.RemoteIP(conn.RemoteAddr()),
 		"protocol", a.protocol,
 		"reason", reason,
 	)
@@ -221,27 +217,4 @@ func timestampWithin(timestamp uint64, now time.Time, acceptTime time.Duration) 
 		return timestamp-nowValue <= acceptSeconds
 	}
 	return nowValue-timestamp <= acceptSeconds
-}
-
-// isTimeoutError 判断错误是否来自读/写截止时间。
-func isTimeoutError(err error) bool {
-	var netErr net.Error
-	return errors.As(err, &netErr) && netErr.Timeout()
-}
-
-// remoteIP 返回裸 IP；IPv4-mapped IPv6 会先归一化为 IPv4。
-func remoteIP(addr net.Addr) string {
-	if addr == nil {
-		return ""
-	}
-	text := addr.String()
-	host, _, err := net.SplitHostPort(text)
-	if err != nil {
-		return text
-	}
-	parsed, err := netip.ParseAddr(host)
-	if err != nil {
-		return host
-	}
-	return parsed.Unmap().WithZone("").String()
 }

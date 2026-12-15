@@ -242,26 +242,6 @@ func TestTimestampWithinNegativeNow(t *testing.T) {
 	}
 }
 
-// TestRemoteIPEdgeCases 检查空地址与非法主机名。
-func TestRemoteIPEdgeCases(t *testing.T) {
-	cases := []struct {
-		name string
-		addr net.Addr
-		want string
-	}{
-		{"nil", nil, ""},
-		{"missing port", testAddr("no-port"), "no-port"},
-		{"invalid host", testAddr("bad host:1234"), "bad host"},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := remoteIP(tc.addr); got != tc.want {
-				t.Fatalf("remoteIP = %q, want %q", got, tc.want)
-			}
-		})
-	}
-}
-
 // TestNewDialerValidation 检查拨号器构造参数校验与默认值。
 func TestNewDialerValidation(t *testing.T) {
 	spec := mustSpec(t, "blake2b-256")

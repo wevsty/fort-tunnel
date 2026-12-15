@@ -16,6 +16,8 @@ listen:
   #   tcp   = 纯转发，无认证、无加密
   #   asp   = 只提供认证，不提供加密
   #   asptls = ASP 认证 + TLS 1.3（推荐）
+  #   hasp  = HASP 握手认证（不依赖可靠时钟），不提供加密
+  #   hasptls = HASP 认证 + TLS 1.3（不依赖可靠时钟）
   #   tls   = 透明 TLS
   protocol: "asp"
 
@@ -30,7 +32,7 @@ listen:
   accept_time: 60
 
   # 重放缓存容量上限，必须大于 0；缓存满时按插入时间淘汰最旧记录。
-  # 仅服务端 asp / asptls 生效，客户端配置会被忽略。
+  # 仅服务端 asp / asptls 生效，客户端与 hasp / hasptls 配置会被忽略。
   #
   # 默认值 65536
   # 使用默认值最坏情况下缓存填满时约需要 24 MiB 内存空间。
@@ -42,6 +44,9 @@ listen:
   # 从连接建立到读满 ASP 认证帧/完成 TLS 握手的超时。
   auth_timeout: "5s"
 
+  # 单个 HASP 握手步骤的超时；仅 hasp/hasptls 使用。
+  handshake_step_timeout: "3s"
+
   # 连接后端服务的超时。
   dial_timeout: "10s"
 
@@ -50,7 +55,7 @@ listen:
 
   # 用户列表，格式为 USER_NAME:USER_INPUT_SECRET。
   # 冒号后的内容按字面量作为预共享密钥，不解析 htpasswd 哈希前缀。
-  # 服务端使用 asp/asptls 时至少需要一个用户。
+  # 服务端使用 asp/asptls/hasp/hasptls 时至少需要一个用户。
   # 建议使用至少 32 字节的高熵预共享密钥，例如 `fort-tunnel rand --base64 32`。
   users:
     - "test01:RAND_SECRET"
