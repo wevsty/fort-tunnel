@@ -16,22 +16,22 @@ import (
 
 // DialerOptions 配置客户端 HASP 拨号器。
 type DialerOptions struct {
-	BaseDialer  *net.Dialer
-	Hash        hashspec.Spec
-	Identity    identity.Identity
-	AuthTimeout time.Duration
-	StepTimeout time.Duration
-	Random      io.Reader
+	BaseDialer            *net.Dialer
+	Hash                  hashspec.Spec
+	Identity              identity.Identity
+	HandshakeTotalTimeout time.Duration
+	StepTimeout           time.Duration
+	Random                io.Reader
 }
 
 // Dialer 实现客户端 HASP 认证拨号，并满足 tunnel.ConnDialer。
 type Dialer struct {
-	baseDialer  *net.Dialer
-	hash        hashspec.Spec
-	identity    identity.Identity
-	authTimeout time.Duration
-	stepTimeout time.Duration
-	random      io.Reader
+	baseDialer            *net.Dialer
+	hash                  hashspec.Spec
+	identity              identity.Identity
+	HandshakeTotalTimeout time.Duration
+	stepTimeout           time.Duration
+	random                io.Reader
 }
 
 // NewDialer 创建客户端 HASP 拨号器。
@@ -42,8 +42,8 @@ func NewDialer(options DialerOptions) (*Dialer, error) {
 	if options.Identity.Name == "" || len(options.Identity.Secret) == 0 {
 		return nil, fmt.Errorf("invalid identity")
 	}
-	if options.AuthTimeout <= 0 {
-		return nil, fmt.Errorf("auth timeout must be positive")
+	if options.HandshakeTotalTimeout <= 0 {
+		return nil, fmt.Errorf("handshake total timeout must be positive")
 	}
 	if options.StepTimeout <= 0 {
 		return nil, fmt.Errorf("step timeout must be positive")
@@ -56,12 +56,12 @@ func NewDialer(options DialerOptions) (*Dialer, error) {
 	}
 
 	return &Dialer{
-		baseDialer:  options.BaseDialer,
-		hash:        options.Hash,
-		identity:    options.Identity,
-		authTimeout: options.AuthTimeout,
-		stepTimeout: options.StepTimeout,
-		random:      options.Random,
+		baseDialer:            options.BaseDialer,
+		hash:                  options.Hash,
+		identity:              options.Identity,
+		HandshakeTotalTimeout: options.HandshakeTotalTimeout,
+		stepTimeout:           options.StepTimeout,
+		random:                options.Random,
 	}, nil
 }
 
@@ -81,7 +81,7 @@ func (d *Dialer) DialContext(ctx context.Context, network, address string) (net.
 
 // authenticate 生成 HELLO、校验 CHALLENGE 并发送 RESPONSE；调用方负责在失败时关闭连接。
 func (d *Dialer) authenticate(ctx context.Context, conn net.Conn) error {
-	overall := time.Now().Add(d.authTimeout)
+	overall := time.Now().Add(d.HandshakeTotalTimeout)
 	stop := context.AfterFunc(ctx, func() {
 		_ = conn.Close()
 	})

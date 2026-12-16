@@ -157,11 +157,11 @@ func TestNewAuthenticatorValidation(t *testing.T) {
 	spec := mustSpec(t, "blake2b-256")
 	registry := mustRegistry(t, spec, []auth.User{{Name: "alice", Secret: "alice-secret"}})
 	base := AuthenticatorOptions{
-		Hash:        spec,
-		Registry:    registry,
-		Protocol:    "asp",
-		AcceptTime:  time.Minute,
-		AuthTimeout: time.Second,
+		Hash:                  spec,
+		Registry:              registry,
+		Protocol:              "asp",
+		AcceptTime:            time.Minute,
+		HandshakeTotalTimeout: time.Second,
 	}
 
 	cases := []struct {
@@ -173,7 +173,7 @@ func TestNewAuthenticatorValidation(t *testing.T) {
 		{"invalid protocol", func(o *AuthenticatorOptions) { o.Protocol = "tls" }},
 		{"zero accept time", func(o *AuthenticatorOptions) { o.AcceptTime = 0 }},
 		{"overflowing accept time", func(o *AuthenticatorOptions) { o.AcceptTime = time.Duration(1) << 62 }},
-		{"zero auth timeout", func(o *AuthenticatorOptions) { o.AuthTimeout = 0 }},
+		{"zero handshake total timeout", func(o *AuthenticatorOptions) { o.HandshakeTotalTimeout = 0 }},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -247,9 +247,9 @@ func TestNewDialerValidation(t *testing.T) {
 	spec := mustSpec(t, "blake2b-256")
 	identity := mustIdentity(t, spec, "alice", "alice-secret")
 	base := DialerOptions{
-		Hash:        spec,
-		Identity:    identity,
-		AuthTimeout: time.Second,
+		Hash:                  spec,
+		Identity:              identity,
+		HandshakeTotalTimeout: time.Second,
 	}
 
 	cases := []struct {
@@ -259,7 +259,7 @@ func TestNewDialerValidation(t *testing.T) {
 		{"invalid hash", func(o *DialerOptions) { o.Hash = HashSpec{} }},
 		{"empty name", func(o *DialerOptions) { o.Identity = Identity{Secret: []byte("x")} }},
 		{"empty secret", func(o *DialerOptions) { o.Identity = Identity{Name: "alice"} }},
-		{"zero timeout", func(o *DialerOptions) { o.AuthTimeout = 0 }},
+		{"zero timeout", func(o *DialerOptions) { o.HandshakeTotalTimeout = 0 }},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -300,11 +300,11 @@ func TestDialerAuthenticateRandomError(t *testing.T) {
 	spec := mustSpec(t, "blake2b-256")
 	identity := mustIdentity(t, spec, "alice", "alice-secret")
 	dialer := &Dialer{
-		hash:        spec,
-		identity:    identity,
-		authTimeout: time.Second,
-		now:         time.Now,
-		random:      errorReader{err: errors.New("no entropy")},
+		hash:                  spec,
+		identity:              identity,
+		HandshakeTotalTimeout: time.Second,
+		now:                   time.Now,
+		random:                errorReader{err: errors.New("no entropy")},
 	}
 	if err := dialer.authenticate(context.Background(), &fakeConn{}); err == nil {
 		t.Fatal("expected random source error")
@@ -316,11 +316,11 @@ func TestDialerAuthenticatePreEpoch(t *testing.T) {
 	spec := mustSpec(t, "blake2b-256")
 	identity := mustIdentity(t, spec, "alice", "alice-secret")
 	dialer := &Dialer{
-		hash:        spec,
-		identity:    identity,
-		authTimeout: time.Second,
-		now:         func() time.Time { return time.Unix(-1, 0) },
-		random:      bytes.NewReader(make([]byte, SaltSize)),
+		hash:                  spec,
+		identity:              identity,
+		HandshakeTotalTimeout: time.Second,
+		now:                   func() time.Time { return time.Unix(-1, 0) },
+		random:                bytes.NewReader(make([]byte, SaltSize)),
 	}
 	if err := dialer.authenticate(context.Background(), &fakeConn{}); err == nil {
 		t.Fatal("expected pre-epoch error")
@@ -333,11 +333,11 @@ func TestDialerAuthenticateDeadlineAndWriteErrors(t *testing.T) {
 	identity := mustIdentity(t, spec, "alice", "alice-secret")
 	newDialer := func() *Dialer {
 		return &Dialer{
-			hash:        spec,
-			identity:    identity,
-			authTimeout: time.Second,
-			now:         time.Now,
-			random:      bytes.NewReader(make([]byte, SaltSize)),
+			hash:                  spec,
+			identity:              identity,
+			HandshakeTotalTimeout: time.Second,
+			now:                   time.Now,
+			random:                bytes.NewReader(make([]byte, SaltSize)),
 		}
 	}
 
@@ -381,11 +381,11 @@ func TestDialerAuthenticateCancelClosesConnection(t *testing.T) {
 	spec := mustSpec(t, "blake2b-256")
 	identity := mustIdentity(t, spec, "alice", "alice-secret")
 	dialer := &Dialer{
-		hash:        spec,
-		identity:    identity,
-		authTimeout: time.Second,
-		now:         time.Now,
-		random:      bytes.NewReader(make([]byte, SaltSize)),
+		hash:                  spec,
+		identity:              identity,
+		HandshakeTotalTimeout: time.Second,
+		now:                   time.Now,
+		random:                bytes.NewReader(make([]byte, SaltSize)),
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -420,10 +420,10 @@ func TestDialContextDialError(t *testing.T) {
 	spec := mustSpec(t, "blake2b-256")
 	identity := mustIdentity(t, spec, "alice", "alice-secret")
 	dialer, err := NewDialer(DialerOptions{
-		BaseDialer:  &net.Dialer{Timeout: time.Second},
-		Hash:        spec,
-		Identity:    identity,
-		AuthTimeout: time.Second,
+		BaseDialer:            &net.Dialer{Timeout: time.Second},
+		Hash:                  spec,
+		Identity:              identity,
+		HandshakeTotalTimeout: time.Second,
 	})
 	if err != nil {
 		t.Fatalf("NewDialer returned error: %v", err)
@@ -452,11 +452,11 @@ func TestDialContextAuthenticateFailure(t *testing.T) {
 	}()
 
 	dialer, err := NewDialer(DialerOptions{
-		BaseDialer:  &net.Dialer{Timeout: time.Second},
-		Hash:        spec,
-		Identity:    identity,
-		AuthTimeout: time.Second,
-		Random:      errorReader{err: errors.New("no entropy")},
+		BaseDialer:            &net.Dialer{Timeout: time.Second},
+		Hash:                  spec,
+		Identity:              identity,
+		HandshakeTotalTimeout: time.Second,
+		Random:                errorReader{err: errors.New("no entropy")},
 	})
 	if err != nil {
 		t.Fatalf("NewDialer returned error: %v", err)

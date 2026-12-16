@@ -48,28 +48,28 @@ func TestServerAndClientValidation(t *testing.T) {
 		t.Fatal("expected nil authenticator error")
 	}
 	authenticator, err := asp.NewAuthenticator(asp.AuthenticatorOptions{
-		Hash:        spec,
-		Registry:    registry,
-		Protocol:    "asptls",
-		AcceptTime:  60 * time.Second,
-		AuthTimeout: time.Second,
-		Logger:      discardLogger(),
+		Hash:                  spec,
+		Registry:              registry,
+		Protocol:              "asptls",
+		AcceptTime:            60 * time.Second,
+		HandshakeTotalTimeout: time.Second,
+		Logger:                discardLogger(),
 	})
 	if err != nil {
 		t.Fatalf("asp.NewAuthenticator returned error: %v", err)
 	}
 	if _, err := NewServer(ServerOptions{
-		Authenticator: authenticator,
-		Spec:          spec,
-		AuthTimeout:   time.Second,
+		Authenticator:         authenticator,
+		Spec:                  spec,
+		HandshakeTotalTimeout: time.Second,
 	}); err != nil {
 		t.Fatalf("NewServer returned error: %v", err)
 	}
 	server, err := NewServer(ServerOptions{
-		Authenticator: authenticator,
-		Spec:          spec,
-		AuthTimeout:   time.Second,
-		Logger:        discardLogger(),
+		Authenticator:         authenticator,
+		Spec:                  spec,
+		HandshakeTotalTimeout: time.Second,
+		Logger:                discardLogger(),
 	})
 	if err != nil {
 		t.Fatalf("NewServer returned error: %v", err)
@@ -78,22 +78,22 @@ func TestServerAndClientValidation(t *testing.T) {
 		t.Fatal("expected nil connection error")
 	}
 	if _, err := NewServer(ServerOptions{
-		Authenticator: authenticator,
-		Spec:          spec,
-		AuthTimeout:   0,
-		Logger:        discardLogger(),
+		Authenticator:         authenticator,
+		Spec:                  spec,
+		HandshakeTotalTimeout: 0,
+		Logger:                discardLogger(),
 	}); err == nil {
 		t.Fatal("expected zero timeout error")
 	}
 
-	if _, err := NewClient(ClientOptions{Spec: spec, Identity: user, AuthTimeout: time.Second}); err == nil {
+	if _, err := NewClient(ClientOptions{Spec: spec, Identity: user, HandshakeTotalTimeout: time.Second}); err == nil {
 		t.Fatal("expected nil base dialer error")
 	}
 	client, err := NewClient(ClientOptions{
-		BaseDialer:  tunnel.TCPDialer{Timeout: time.Second},
-		Spec:        spec,
-		Identity:    user,
-		AuthTimeout: time.Second,
+		BaseDialer:            tunnel.TCPDialer{Timeout: time.Second},
+		Spec:                  spec,
+		Identity:              user,
+		HandshakeTotalTimeout: time.Second,
 	})
 	if err != nil {
 		t.Fatalf("NewClient returned error: %v", err)
@@ -144,39 +144,39 @@ func TestASPTLSEndToEnd(t *testing.T) {
 	spec, _, user, registry := testSetup(t)
 	logger := discardLogger()
 	authenticator, err := asp.NewAuthenticator(asp.AuthenticatorOptions{
-		Hash:        spec,
-		Registry:    registry,
-		Protocol:    "asptls",
-		AcceptTime:  60 * time.Second,
-		AuthTimeout: 2 * time.Second,
-		Logger:      logger,
+		Hash:                  spec,
+		Registry:              registry,
+		Protocol:              "asptls",
+		AcceptTime:            60 * time.Second,
+		HandshakeTotalTimeout: 2 * time.Second,
+		Logger:                logger,
 	})
 	if err != nil {
 		t.Fatalf("asp.NewAuthenticator returned error: %v", err)
 	}
 	server, err := NewServer(ServerOptions{
-		Authenticator: authenticator,
-		Spec:          spec,
-		AuthTimeout:   2 * time.Second,
-		Logger:        logger,
+		Authenticator:         authenticator,
+		Spec:                  spec,
+		HandshakeTotalTimeout: 2 * time.Second,
+		Logger:                logger,
 	})
 	if err != nil {
 		t.Fatalf("NewServer returned error: %v", err)
 	}
 	aspDialer, err := asp.NewDialer(asp.DialerOptions{
-		BaseDialer:  &net.Dialer{Timeout: 2 * time.Second},
-		Hash:        spec,
-		Identity:    user,
-		AuthTimeout: 2 * time.Second,
+		BaseDialer:            &net.Dialer{Timeout: 2 * time.Second},
+		Hash:                  spec,
+		Identity:              user,
+		HandshakeTotalTimeout: 2 * time.Second,
 	})
 	if err != nil {
 		t.Fatalf("asp.NewDialer returned error: %v", err)
 	}
 	client, err := NewClient(ClientOptions{
-		BaseDialer:  aspDialer,
-		Spec:        spec,
-		Identity:    user,
-		AuthTimeout: 2 * time.Second,
+		BaseDialer:            aspDialer,
+		Spec:                  spec,
+		Identity:              user,
+		HandshakeTotalTimeout: 2 * time.Second,
 	})
 	if err != nil {
 		t.Fatalf("NewClient returned error: %v", err)

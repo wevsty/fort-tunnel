@@ -185,9 +185,9 @@ func (c *deadlineErrorConn) SetDeadline(t time.Time) error {
 func TestStaticServerTransparentTLS(t *testing.T) {
 	certFile, keyFile, pool := writeTestCertificate(t)
 	server, err := NewStaticServer(StaticServerOptions{
-		CertFile:    certFile,
-		KeyFile:     keyFile,
-		AuthTimeout: 2 * time.Second,
+		CertFile:              certFile,
+		KeyFile:               keyFile,
+		HandshakeTotalTimeout: 2 * time.Second,
 	})
 	if err != nil {
 		t.Fatalf("NewStaticServer returned error: %v", err)
@@ -267,23 +267,23 @@ func TestStaticServerTransparentTLS(t *testing.T) {
 
 // TestStaticServerValidationAndFailures 检查服务端构造校验、空连接与握手失败。
 func TestStaticServerValidationAndFailures(t *testing.T) {
-	if _, err := NewStaticServer(StaticServerOptions{AuthTimeout: time.Second}); err == nil {
+	if _, err := NewStaticServer(StaticServerOptions{HandshakeTotalTimeout: time.Second}); err == nil {
 		t.Fatal("expected empty certificate path error")
 	}
 	if _, err := NewStaticServer(StaticServerOptions{
-		CertFile: "missing-cert.pem", KeyFile: "missing-key.pem", AuthTimeout: time.Second,
+		CertFile: "missing-cert.pem", KeyFile: "missing-key.pem", HandshakeTotalTimeout: time.Second,
 	}); err == nil {
 		t.Fatal("expected missing certificate error")
 	}
 	certFile, keyFile, _ := writeTestCertificate(t)
 	if _, err := NewStaticServer(StaticServerOptions{
-		CertFile: certFile, KeyFile: keyFile, AuthTimeout: 0,
+		CertFile: certFile, KeyFile: keyFile, HandshakeTotalTimeout: 0,
 	}); err == nil {
-		t.Fatal("expected auth timeout error")
+		t.Fatal("expected handshake total timeout error")
 	}
 
 	server, err := NewStaticServer(StaticServerOptions{
-		CertFile: certFile, KeyFile: keyFile, AuthTimeout: time.Second, Logger: discardLogger(),
+		CertFile: certFile, KeyFile: keyFile, HandshakeTotalTimeout: time.Second, Logger: discardLogger(),
 	})
 	if err != nil {
 		t.Fatalf("NewStaticServer returned error: %v", err)
@@ -300,7 +300,7 @@ func TestStaticServerValidationAndFailures(t *testing.T) {
 func TestStaticServerRejectsTLS12(t *testing.T) {
 	certFile, keyFile, pool := writeTestCertificate(t)
 	server, err := NewStaticServer(StaticServerOptions{
-		CertFile: certFile, KeyFile: keyFile, AuthTimeout: 2 * time.Second, Logger: discardLogger(),
+		CertFile: certFile, KeyFile: keyFile, HandshakeTotalTimeout: 2 * time.Second, Logger: discardLogger(),
 	})
 	if err != nil {
 		t.Fatalf("NewStaticServer returned error: %v", err)
@@ -347,7 +347,7 @@ func TestStaticServerTLSFailureLog(t *testing.T) {
 	var output bytes.Buffer
 	logger := slog.New(slog.NewJSONHandler(&output, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	server, err := NewStaticServer(StaticServerOptions{
-		CertFile: certFile, KeyFile: keyFile, AuthTimeout: time.Second, Logger: logger,
+		CertFile: certFile, KeyFile: keyFile, HandshakeTotalTimeout: time.Second, Logger: logger,
 	})
 	if err != nil {
 		t.Fatalf("NewStaticServer returned error: %v", err)
@@ -404,7 +404,7 @@ func TestLogTLSHandshakeFailureTimeout(t *testing.T) {
 func TestStaticServerClearDeadlineError(t *testing.T) {
 	certFile, keyFile, _ := writeTestCertificate(t)
 	server, err := NewStaticServer(StaticServerOptions{
-		CertFile: certFile, KeyFile: keyFile, AuthTimeout: 2 * time.Second, Logger: discardLogger(),
+		CertFile: certFile, KeyFile: keyFile, HandshakeTotalTimeout: 2 * time.Second, Logger: discardLogger(),
 	})
 	if err != nil {
 		t.Fatalf("NewStaticServer returned error: %v", err)
@@ -538,11 +538,11 @@ func TestStaticClientVerifiesCAAndHashPin(t *testing.T) {
 	address := startStaticTLSBackend(t, certFile, keyFile)
 
 	client, err := NewStaticClient(StaticClientOptions{
-		BaseDialer:  &net.Dialer{Timeout: 2 * time.Second},
-		CAFile:      certFile,
-		ServerName:  "transparent.test",
-		AuthTimeout: 2 * time.Second,
-		Logger:      discardLogger(),
+		BaseDialer:            &net.Dialer{Timeout: 2 * time.Second},
+		CAFile:                certFile,
+		ServerName:            "transparent.test",
+		HandshakeTotalTimeout: 2 * time.Second,
+		Logger:                discardLogger(),
 	})
 	if err != nil {
 		t.Fatalf("NewStaticClient returned error: %v", err)
@@ -551,10 +551,10 @@ func TestStaticClientVerifiesCAAndHashPin(t *testing.T) {
 
 	hash := testCertificateHash(t, certFile)
 	pinned, err := NewStaticClient(StaticClientOptions{
-		BaseDialer:  &net.Dialer{Timeout: 2 * time.Second},
-		CertHash:    hash,
-		AuthTimeout: 2 * time.Second,
-		Logger:      discardLogger(),
+		BaseDialer:            &net.Dialer{Timeout: 2 * time.Second},
+		CertHash:              hash,
+		HandshakeTotalTimeout: 2 * time.Second,
+		Logger:                discardLogger(),
 	})
 	if err != nil {
 		t.Fatalf("NewStaticClient returned error: %v", err)
@@ -562,11 +562,11 @@ func TestStaticClientVerifiesCAAndHashPin(t *testing.T) {
 	echoThroughClient(t, pinned, address)
 
 	wrong, err := NewStaticClient(StaticClientOptions{
-		BaseDialer:         &net.Dialer{Timeout: 2 * time.Second},
-		InsecureSkipVerify: true,
-		CertHash:           strings.Repeat("00", sha256.Size),
-		AuthTimeout:        2 * time.Second,
-		Logger:             discardLogger(),
+		BaseDialer:            &net.Dialer{Timeout: 2 * time.Second},
+		InsecureSkipVerify:    true,
+		CertHash:              strings.Repeat("00", sha256.Size),
+		HandshakeTotalTimeout: 2 * time.Second,
+		Logger:                discardLogger(),
 	})
 	if err != nil {
 		t.Fatalf("NewStaticClient returned error: %v", err)
@@ -576,9 +576,9 @@ func TestStaticClientVerifiesCAAndHashPin(t *testing.T) {
 	}
 
 	untrusted, err := NewStaticClient(StaticClientOptions{
-		BaseDialer:  &net.Dialer{Timeout: 2 * time.Second},
-		AuthTimeout: 2 * time.Second,
-		Logger:      discardLogger(),
+		BaseDialer:            &net.Dialer{Timeout: 2 * time.Second},
+		HandshakeTotalTimeout: 2 * time.Second,
+		Logger:                discardLogger(),
 	})
 	if err != nil {
 		t.Fatalf("NewStaticClient returned error: %v", err)
@@ -594,11 +594,11 @@ func TestStaticClientSkipHostnameVerification(t *testing.T) {
 	address := startStaticTLSBackend(t, certFile, keyFile)
 
 	strict, err := NewStaticClient(StaticClientOptions{
-		BaseDialer:  &net.Dialer{Timeout: 2 * time.Second},
-		CAFile:      certFile,
-		ServerName:  "wrong.test",
-		AuthTimeout: 2 * time.Second,
-		Logger:      discardLogger(),
+		BaseDialer:            &net.Dialer{Timeout: 2 * time.Second},
+		CAFile:                certFile,
+		ServerName:            "wrong.test",
+		HandshakeTotalTimeout: 2 * time.Second,
+		Logger:                discardLogger(),
 	})
 	if err != nil {
 		t.Fatalf("NewStaticClient returned error: %v", err)
@@ -610,12 +610,12 @@ func TestStaticClientSkipHostnameVerification(t *testing.T) {
 	var output bytes.Buffer
 	logger := slog.New(slog.NewJSONHandler(&output, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	relaxed, err := NewStaticClient(StaticClientOptions{
-		BaseDialer:           &net.Dialer{Timeout: 2 * time.Second},
-		CAFile:               certFile,
-		ServerName:           "wrong.test",
-		SkipServerNameVerify: true,
-		AuthTimeout:          2 * time.Second,
-		Logger:               logger,
+		BaseDialer:            &net.Dialer{Timeout: 2 * time.Second},
+		CAFile:                certFile,
+		ServerName:            "wrong.test",
+		SkipServerNameVerify:  true,
+		HandshakeTotalTimeout: 2 * time.Second,
+		Logger:                logger,
 	})
 	if err != nil {
 		t.Fatalf("NewStaticClient returned error: %v", err)
@@ -627,12 +627,12 @@ func TestStaticClientSkipHostnameVerification(t *testing.T) {
 
 	otherCert, _, _ := writeTestCertificate(t)
 	untrusted, err := NewStaticClient(StaticClientOptions{
-		BaseDialer:           &net.Dialer{Timeout: 2 * time.Second},
-		CAFile:               otherCert,
-		ServerName:           "wrong.test",
-		SkipServerNameVerify: true,
-		AuthTimeout:          2 * time.Second,
-		Logger:               discardLogger(),
+		BaseDialer:            &net.Dialer{Timeout: 2 * time.Second},
+		CAFile:                otherCert,
+		ServerName:            "wrong.test",
+		SkipServerNameVerify:  true,
+		HandshakeTotalTimeout: 2 * time.Second,
+		Logger:                discardLogger(),
 	})
 	if err != nil {
 		t.Fatalf("NewStaticClient returned error: %v", err)
@@ -643,11 +643,11 @@ func TestStaticClientSkipHostnameVerification(t *testing.T) {
 
 	// 不配置 ServerName 时告警字段只包含 ca_file。
 	noName, err := NewStaticClient(StaticClientOptions{
-		BaseDialer:           &net.Dialer{Timeout: 2 * time.Second},
-		CAFile:               certFile,
-		SkipServerNameVerify: true,
-		AuthTimeout:          time.Second,
-		Logger:               discardLogger(),
+		BaseDialer:            &net.Dialer{Timeout: 2 * time.Second},
+		CAFile:                certFile,
+		SkipServerNameVerify:  true,
+		HandshakeTotalTimeout: time.Second,
+		Logger:                discardLogger(),
 	})
 	if err != nil {
 		t.Fatalf("NewStaticClient returned error: %v", err)
@@ -659,11 +659,11 @@ func TestStaticClientSkipHostnameVerification(t *testing.T) {
 
 // TestStaticClientInvalidOptions 检查非法 CA、指纹与组合校验。
 func TestStaticClientInvalidOptions(t *testing.T) {
-	if _, err := NewStaticClient(StaticClientOptions{AuthTimeout: 0}); err == nil {
-		t.Fatal("expected auth timeout error")
+	if _, err := NewStaticClient(StaticClientOptions{HandshakeTotalTimeout: 0}); err == nil {
+		t.Fatal("expected handshake total timeout error")
 	}
 	if _, err := NewStaticClient(StaticClientOptions{
-		AuthTimeout: time.Second, CAFile: "missing-ca.pem",
+		HandshakeTotalTimeout: time.Second, CAFile: "missing-ca.pem",
 	}); err == nil {
 		t.Fatal("expected missing CA file error")
 	}
@@ -674,26 +674,26 @@ func TestStaticClientInvalidOptions(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := NewStaticClient(StaticClientOptions{
-		AuthTimeout: time.Second, CAFile: invalidPEM,
+		HandshakeTotalTimeout: time.Second, CAFile: invalidPEM,
 	}); err == nil {
 		t.Fatal("expected invalid CA file error")
 	}
 
 	for _, hash := range []string{"not-hex", strings.Repeat("aa", 16)} {
 		if _, err := NewStaticClient(StaticClientOptions{
-			AuthTimeout: time.Second, CertHash: hash,
+			HandshakeTotalTimeout: time.Second, CertHash: hash,
 		}); err == nil {
 			t.Fatalf("expected invalid hash error for %q", hash)
 		}
 	}
 
 	if _, err := NewStaticClient(StaticClientOptions{
-		AuthTimeout: time.Second, SkipServerNameVerify: true,
+		HandshakeTotalTimeout: time.Second, SkipServerNameVerify: true,
 	}); err == nil {
 		t.Fatal("expected skip server name verification without trust anchor error")
 	}
 	if _, err := NewStaticClient(StaticClientOptions{
-		AuthTimeout: time.Second, CAFile: certFile,
+		HandshakeTotalTimeout: time.Second, CAFile: certFile,
 		SkipServerNameVerify: true, InsecureSkipVerify: true,
 	}); err == nil {
 		t.Fatal("expected conflicting verification options error")
@@ -702,7 +702,7 @@ func TestStaticClientInvalidOptions(t *testing.T) {
 
 // TestStaticClientDefaultAndWarnings 检查默认拨号器、日志器与告警分支。
 func TestStaticClientDefaultAndWarnings(t *testing.T) {
-	client, err := NewStaticClient(StaticClientOptions{AuthTimeout: time.Second})
+	client, err := NewStaticClient(StaticClientOptions{HandshakeTotalTimeout: time.Second})
 	if err != nil {
 		t.Fatalf("NewStaticClient returned error: %v", err)
 	}
@@ -713,10 +713,10 @@ func TestStaticClientDefaultAndWarnings(t *testing.T) {
 	var output bytes.Buffer
 	logger := slog.New(slog.NewJSONHandler(&output, nil))
 	if _, err := NewStaticClient(StaticClientOptions{
-		AuthTimeout:        time.Second,
-		InsecureSkipVerify: true,
-		ServerName:         "example.test",
-		Logger:             logger,
+		HandshakeTotalTimeout: time.Second,
+		InsecureSkipVerify:    true,
+		ServerName:            "example.test",
+		Logger:                logger,
 	}); err != nil {
 		t.Fatalf("NewStaticClient returned error: %v", err)
 	}
@@ -729,9 +729,9 @@ func TestStaticClientDefaultAndWarnings(t *testing.T) {
 	certFile, _, _ := writeTestCertificate(t)
 	hash := testCertificateHash(t, certFile)
 	if _, err := NewStaticClient(StaticClientOptions{
-		AuthTimeout: time.Second,
-		CertHash:    hash,
-		Logger:      logger,
+		HandshakeTotalTimeout: time.Second,
+		CertHash:              hash,
+		Logger:                logger,
 	}); err != nil {
 		t.Fatalf("NewStaticClient returned error: %v", err)
 	}
@@ -743,9 +743,9 @@ func TestStaticClientDefaultAndWarnings(t *testing.T) {
 // TestStaticClientDialErrors 检查拨号、地址解析与期限错误。
 func TestStaticClientDialErrors(t *testing.T) {
 	client, err := NewStaticClient(StaticClientOptions{
-		BaseDialer:  fakeDialer{err: errors.New("dial failed")},
-		AuthTimeout: time.Second,
-		Logger:      discardLogger(),
+		BaseDialer:            fakeDialer{err: errors.New("dial failed")},
+		HandshakeTotalTimeout: time.Second,
+		Logger:                discardLogger(),
 	})
 	if err != nil {
 		t.Fatalf("NewStaticClient returned error: %v", err)
@@ -757,10 +757,10 @@ func TestStaticClientDialErrors(t *testing.T) {
 	t.Run("set deadline error", func(t *testing.T) {
 		conn := &fakeConn{setDeadlineErr: errors.New("set failed")}
 		client, err := NewStaticClient(StaticClientOptions{
-			BaseDialer:  fakeDialer{conn: conn},
-			ServerName:  "transparent.test",
-			AuthTimeout: time.Second,
-			Logger:      discardLogger(),
+			BaseDialer:            fakeDialer{conn: conn},
+			ServerName:            "transparent.test",
+			HandshakeTotalTimeout: time.Second,
+			Logger:                discardLogger(),
 		})
 		if err != nil {
 			t.Fatalf("NewStaticClient returned error: %v", err)
@@ -777,9 +777,9 @@ func TestStaticClientDialErrors(t *testing.T) {
 	t.Run("address parsing branches", func(t *testing.T) {
 		for _, addr := range []string{"127.0.0.1:1", "transparent.test"} {
 			client, err := NewStaticClient(StaticClientOptions{
-				BaseDialer:  fakeDialer{conn: &fakeConn{}},
-				AuthTimeout: 100 * time.Millisecond,
-				Logger:      discardLogger(),
+				BaseDialer:            fakeDialer{conn: &fakeConn{}},
+				HandshakeTotalTimeout: 100 * time.Millisecond,
+				Logger:                discardLogger(),
 			})
 			if err != nil {
 				t.Fatalf("NewStaticClient returned error: %v", err)
@@ -820,9 +820,9 @@ func TestStaticClientClearDeadlineError(t *testing.T) {
 		},
 		ServerName: "transparent.test",
 		// #nosec G402 -- 测试连接自签证书服务端，跳过证书校验。
-		InsecureSkipVerify: true,
-		AuthTimeout:        2 * time.Second,
-		Logger:             discardLogger(),
+		InsecureSkipVerify:    true,
+		HandshakeTotalTimeout: 2 * time.Second,
+		Logger:                discardLogger(),
 	})
 	if err != nil {
 		t.Fatalf("NewStaticClient returned error: %v", err)

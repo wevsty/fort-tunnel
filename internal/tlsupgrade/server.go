@@ -22,22 +22,22 @@ type IdentityAuthenticator interface {
 
 // ServerOptions 配置认证后的 TLS 1.3 升级服务端。
 type ServerOptions struct {
-	Authenticator IdentityAuthenticator
-	Spec          hashspec.Spec
-	ProtocolTag   string
-	Protocol      string
-	AuthTimeout   time.Duration
-	Logger        *slog.Logger
+	Authenticator         IdentityAuthenticator
+	Spec                  hashspec.Spec
+	ProtocolTag           string
+	Protocol              string
+	HandshakeTotalTimeout time.Duration
+	Logger                *slog.Logger
 }
 
 // Server 先完成身份认证，再按用户派生证书执行 TLS 1.3 双向握手。
 type Server struct {
-	authenticator IdentityAuthenticator
-	spec          hashspec.Spec
-	protocolTag   string
-	protocol      string
-	authTimeout   time.Duration
-	logger        *slog.Logger
+	authenticator         IdentityAuthenticator
+	spec                  hashspec.Spec
+	protocolTag           string
+	protocol              string
+	HandshakeTotalTimeout time.Duration
+	logger                *slog.Logger
 
 	mu      sync.Mutex
 	configs map[uint64]*tls.Config
@@ -57,21 +57,21 @@ func NewServer(options ServerOptions) (*Server, error) {
 	if options.Protocol == "" {
 		return nil, fmt.Errorf("protocol is empty")
 	}
-	if options.AuthTimeout <= 0 {
-		return nil, fmt.Errorf("auth timeout must be positive")
+	if options.HandshakeTotalTimeout <= 0 {
+		return nil, fmt.Errorf("handshake total timeout must be positive")
 	}
 	if options.Logger == nil {
 		options.Logger = slog.Default()
 	}
 
 	return &Server{
-		authenticator: options.Authenticator,
-		spec:          options.Spec,
-		protocolTag:   options.ProtocolTag,
-		protocol:      options.Protocol,
-		authTimeout:   options.AuthTimeout,
-		logger:        options.Logger,
-		configs:       make(map[uint64]*tls.Config),
+		authenticator:         options.Authenticator,
+		spec:                  options.Spec,
+		protocolTag:           options.ProtocolTag,
+		protocol:              options.Protocol,
+		HandshakeTotalTimeout: options.HandshakeTotalTimeout,
+		logger:                options.Logger,
+		configs:               make(map[uint64]*tls.Config),
 	}, nil
 }
 
@@ -81,7 +81,7 @@ func (s *Server) Handshake(ctx context.Context, conn net.Conn) (net.Conn, error)
 		return nil, fmt.Errorf("connection is nil")
 	}
 
-	deadline := time.Now().Add(s.authTimeout)
+	deadline := time.Now().Add(s.HandshakeTotalTimeout)
 	handshakeCtx, cancel := context.WithDeadline(ctx, deadline)
 	defer cancel()
 

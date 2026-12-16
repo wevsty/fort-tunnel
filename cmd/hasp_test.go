@@ -19,13 +19,13 @@ import (
 func haspBaseConfig(protocol config.Protocol) config.Config {
 	return config.Config{
 		Tunnel: config.TunnelConfig{
-			Protocol:             protocol,
-			HashAlgorithm:        config.HashSHA3_256,
-			AcceptTime:           time.Minute,
-			AuthTimeout:          time.Second,
-			HandshakeStepTimeout: time.Second,
-			DialTimeout:          time.Second,
-			Users:                []auth.User{{Name: "alice", Secret: strings.Repeat("a", 32)}},
+			Protocol:              protocol,
+			HashAlgorithm:         config.HashSHA3_256,
+			AcceptTime:            time.Minute,
+			HandshakeTotalTimeout: time.Second,
+			HandshakeStepTimeout:  time.Second,
+			DialTimeout:           time.Second,
+			Users:                 []auth.User{{Name: "alice", Secret: strings.Repeat("a", 32)}},
 		},
 	}
 }
@@ -69,11 +69,11 @@ func TestBuildConnectorsHASPErrorBranches(t *testing.T) {
 			}{
 				{"invalid hash", config.ModeServer, func(c *config.Config) { c.Tunnel.HashAlgorithm = "md5" }},
 				{"server invalid registry", config.ModeServer, func(c *config.Config) { c.Tunnel.Users = invalidUser }},
-				{"server zero auth timeout", config.ModeServer, func(c *config.Config) { c.Tunnel.AuthTimeout = 0 }},
+				{"server zero handshake total timeout", config.ModeServer, func(c *config.Config) { c.Tunnel.HandshakeTotalTimeout = 0 }},
 				{"server zero step timeout", config.ModeServer, func(c *config.Config) { c.Tunnel.HandshakeStepTimeout = 0 }},
 				{"client no users", config.ModeClient, func(c *config.Config) { c.Tunnel.Users = nil }},
 				{"client invalid identity", config.ModeClient, func(c *config.Config) { c.Tunnel.Users = invalidUser }},
-				{"client zero auth timeout", config.ModeClient, func(c *config.Config) { c.Tunnel.AuthTimeout = 0 }},
+				{"client zero handshake total timeout", config.ModeClient, func(c *config.Config) { c.Tunnel.HandshakeTotalTimeout = 0 }},
 				{"client zero step timeout", config.ModeClient, func(c *config.Config) { c.Tunnel.HandshakeStepTimeout = 0 }},
 			}
 			for _, tc := range cases {

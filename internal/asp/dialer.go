@@ -16,22 +16,22 @@ import (
 
 // DialerOptions 配置客户端 ASP 拨号器。
 type DialerOptions struct {
-	BaseDialer  *net.Dialer
-	Hash        hashspec.Spec
-	Identity    identity.Identity
-	AuthTimeout time.Duration
-	Now         func() time.Time
-	Random      io.Reader
+	BaseDialer            *net.Dialer
+	Hash                  hashspec.Spec
+	Identity              identity.Identity
+	HandshakeTotalTimeout time.Duration
+	Now                   func() time.Time
+	Random                io.Reader
 }
 
 // Dialer 实现客户端 ASP 认证拨号，并满足 tunnel.ConnDialer。
 type Dialer struct {
-	baseDialer  *net.Dialer
-	hash        hashspec.Spec
-	identity    identity.Identity
-	authTimeout time.Duration
-	now         func() time.Time
-	random      io.Reader
+	baseDialer            *net.Dialer
+	hash                  hashspec.Spec
+	identity              identity.Identity
+	HandshakeTotalTimeout time.Duration
+	now                   func() time.Time
+	random                io.Reader
 }
 
 // NewDialer 创建客户端 ASP 拨号器。
@@ -42,8 +42,8 @@ func NewDialer(options DialerOptions) (*Dialer, error) {
 	if options.Identity.Name == "" || len(options.Identity.Secret) == 0 {
 		return nil, fmt.Errorf("invalid identity")
 	}
-	if options.AuthTimeout <= 0 {
-		return nil, fmt.Errorf("auth timeout must be positive")
+	if options.HandshakeTotalTimeout <= 0 {
+		return nil, fmt.Errorf("handshake total timeout must be positive")
 	}
 	if options.BaseDialer == nil {
 		options.BaseDialer = &net.Dialer{}
@@ -56,12 +56,12 @@ func NewDialer(options DialerOptions) (*Dialer, error) {
 	}
 
 	return &Dialer{
-		baseDialer:  options.BaseDialer,
-		hash:        options.Hash,
-		identity:    options.Identity,
-		authTimeout: options.AuthTimeout,
-		now:         options.Now,
-		random:      options.Random,
+		baseDialer:            options.BaseDialer,
+		hash:                  options.Hash,
+		identity:              options.Identity,
+		HandshakeTotalTimeout: options.HandshakeTotalTimeout,
+		now:                   options.Now,
+		random:                options.Random,
 	}, nil
 }
 
@@ -101,7 +101,7 @@ func (d *Dialer) authenticate(ctx context.Context, conn net.Conn) error {
 	})
 	defer stop()
 
-	if err := conn.SetWriteDeadline(time.Now().Add(d.authTimeout)); err != nil {
+	if err := conn.SetWriteDeadline(time.Now().Add(d.HandshakeTotalTimeout)); err != nil {
 		return fmt.Errorf("set ASP auth deadline: %w", err)
 	}
 	if err := netutil.WriteFull(conn, raw[:]); err != nil {

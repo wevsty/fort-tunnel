@@ -427,12 +427,12 @@ func TestBuildConnectorsErrorBranches(t *testing.T) {
 
 	base := config.Config{
 		Tunnel: config.TunnelConfig{
-			Protocol:      config.ProtocolASP,
-			HashAlgorithm: config.HashSHA3_256,
-			AcceptTime:    time.Minute,
-			AuthTimeout:   time.Second,
-			DialTimeout:   time.Second,
-			Users:         validUser,
+			Protocol:              config.ProtocolASP,
+			HashAlgorithm:         config.HashSHA3_256,
+			AcceptTime:            time.Minute,
+			HandshakeTotalTimeout: time.Second,
+			DialTimeout:           time.Second,
+			Users:                 validUser,
 		},
 	}
 
@@ -446,7 +446,7 @@ func TestBuildConnectorsErrorBranches(t *testing.T) {
 		{"asp invalid accept time", func(c *config.Config) { c.Tunnel.AcceptTime = 0 }, config.ModeServer},
 		{"asp client no users", func(c *config.Config) { c.Tunnel.Users = nil }, config.ModeClient},
 		{"asp client invalid identity", func(c *config.Config) { c.Tunnel.Users = invalidUser }, config.ModeClient},
-		{"asp client invalid dialer", func(c *config.Config) { c.Tunnel.AuthTimeout = 0 }, config.ModeClient},
+		{"asp client invalid dialer", func(c *config.Config) { c.Tunnel.HandshakeTotalTimeout = 0 }, config.ModeClient},
 		{"asptls invalid hash", func(c *config.Config) {
 			c.Tunnel.Protocol = config.ProtocolASPTLS
 			c.Tunnel.HashAlgorithm = "md5"
@@ -469,7 +469,7 @@ func TestBuildConnectorsErrorBranches(t *testing.T) {
 		}, config.ModeClient},
 		{"asptls client invalid dialer", func(c *config.Config) {
 			c.Tunnel.Protocol = config.ProtocolASPTLS
-			c.Tunnel.AuthTimeout = 0
+			c.Tunnel.HandshakeTotalTimeout = 0
 		}, config.ModeClient},
 		{"tls server missing certificate", func(c *config.Config) {
 			c.Tunnel.Protocol = config.ProtocolTLS
@@ -493,10 +493,10 @@ func TestBuildConnectorsTLSServer(t *testing.T) {
 	certFile, keyFile := writeCmdCertificate(t)
 	cfg := config.Config{
 		Tunnel: config.TunnelConfig{
-			Protocol:    config.ProtocolTLS,
-			AuthTimeout: time.Second,
-			DialTimeout: time.Second,
-			TLS:         config.TLSConfig{CertFile: certFile, KeyFile: keyFile},
+			Protocol:              config.ProtocolTLS,
+			HandshakeTotalTimeout: time.Second,
+			DialTimeout:           time.Second,
+			TLS:                   config.TLSConfig{CertFile: certFile, KeyFile: keyFile},
 		},
 	}
 	dialer, handshaker, err := buildConnectors(&cfg, config.ModeServer, logger)
@@ -528,12 +528,12 @@ func TestBuildConnectorsConstructorErrors(t *testing.T) {
 
 	cfg := config.Config{
 		Tunnel: config.TunnelConfig{
-			Protocol:      config.ProtocolASPTLS,
-			HashAlgorithm: config.HashSHA3_256,
-			AcceptTime:    time.Minute,
-			AuthTimeout:   time.Second,
-			DialTimeout:   time.Second,
-			Users:         []auth.User{{Name: "alice", Secret: strings.Repeat("a", 32)}},
+			Protocol:              config.ProtocolASPTLS,
+			HashAlgorithm:         config.HashSHA3_256,
+			AcceptTime:            time.Minute,
+			HandshakeTotalTimeout: time.Second,
+			DialTimeout:           time.Second,
+			Users:                 []auth.User{{Name: "alice", Secret: strings.Repeat("a", 32)}},
 		},
 	}
 	if _, _, err := buildConnectors(&cfg, config.ModeServer, logger); !errors.Is(err, constructorErr) {

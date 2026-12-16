@@ -44,8 +44,8 @@ func TestLoadDefaults(t *testing.T) {
 	if cfg.Tunnel.ReplayCacheCapacity != asp.DefaultReplayCacheCapacity {
 		t.Fatalf("unexpected replay_cache_capacity: %d", cfg.Tunnel.ReplayCacheCapacity)
 	}
-	if cfg.Tunnel.AuthTimeout != 5*time.Second {
-		t.Fatalf("unexpected auth_timeout: %v", cfg.Tunnel.AuthTimeout)
+	if cfg.Tunnel.HandshakeTotalTimeout != 5*time.Second {
+		t.Fatalf("unexpected handshake_total_timeout: %v", cfg.Tunnel.HandshakeTotalTimeout)
 	}
 	if cfg.Tunnel.DialTimeout != 10*time.Second {
 		t.Fatalf("unexpected dial_timeout: %v", cfg.Tunnel.DialTimeout)
@@ -109,7 +109,7 @@ listen:
   hash_algorithm: "sha512"
   accept_time: 30
   replay_cache_capacity: 128
-  auth_timeout: "3s"
+  handshake_total_timeout: "3s"
   dial_timeout: "4s"
   idle_timeout: "5s"
   users:
@@ -134,8 +134,8 @@ log:
 	if cfg.Tunnel.ReplayCacheCapacity != 128 {
 		t.Fatalf("unexpected replay_cache_capacity: %d", cfg.Tunnel.ReplayCacheCapacity)
 	}
-	if cfg.Tunnel.AuthTimeout != 3*time.Second {
-		t.Fatalf("unexpected auth_timeout: %v", cfg.Tunnel.AuthTimeout)
+	if cfg.Tunnel.HandshakeTotalTimeout != 3*time.Second {
+		t.Fatalf("unexpected handshake_total_timeout: %v", cfg.Tunnel.HandshakeTotalTimeout)
 	}
 	if cfg.Tunnel.DialTimeout != 4*time.Second {
 		t.Fatalf("unexpected dial_timeout: %v", cfg.Tunnel.DialTimeout)
@@ -191,8 +191,8 @@ func TestInvalidValuesRejected(t *testing.T) {
 			content: minimalServerConfig + "  replay_cache_capacity: -1\n",
 		},
 		{
-			name:    "zero auth_timeout",
-			content: minimalServerConfig + "  auth_timeout: \"0s\"\n",
+			name:    "zero handshake_total_timeout",
+			content: minimalServerConfig + "  handshake_total_timeout: \"0s\"\n",
 			loadErr: true,
 		},
 		{

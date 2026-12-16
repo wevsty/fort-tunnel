@@ -80,7 +80,7 @@ AUTH_HMAC = truncate_first_32_bytes(
 1. 客户端使用 CSPRNG 生成随机 64 字节 `CLIENT_RANDOM_SALT`，读取当前 64 位 Unix 时间戳，按上述公式计算 `USER_ID`、`AUTH_HMAC`，并向服务器发送 112 字节 `AUTH_FRAME`。
    发送完认证信息后，客户端不等待服务器回复，直接开始转发收到的数据。
 
-2. 服务端从连接建立开始计时，需要在 `AUTH_TIMEOUT` 时间内收到至少 112 字节。
+2. 服务端从连接建立开始计时，需要在 `HANDSHAKE_TOTAL_TIMEOUT` 时间内收到至少 112 字节。
    收到完整的 112 字节后按照 `AUTH_FRAME` 进行解析并进行如下验证：
    - 按 `USER_ID` 查表；查找失败按认证失败处理。
    - 使用该用户的 `MAIN_SECRET` 计算 `AUTH_HMAC` 并用常数时间比较函数进行比较。
@@ -91,13 +91,13 @@ AUTH_HMAC = truncate_first_32_bytes(
    验证失败时直接关闭连接，不返回错误码或可区分的错误信息。
 
 `ACCEPT_TIME` 默认为 60 秒，可配置。
-`AUTH_TIMEOUT` 默认为 5 秒，可配置；服务端从连接建立开始计时，应在该时间内读满整个 `AUTH_FRAME`。
+`HANDSHAKE_TOTAL_TIMEOUT` 默认为 5 秒，可配置；服务端从连接建立开始计时，应在该时间内读满整个 `AUTH_FRAME`。
 
 # 协议实现注意事项
 
 - 协议默认基于 TCP。
 - 使用中应确保客户端和服务端双方的 `USER_NAME`、`USER_INPUT_SECRET`、`hash_algorithm` 配置相同，否则无法成功认证通过。
-- `AUTH_TIMEOUT` 应为一个较短的超时等待时间，避免长时间等待非法客户端发送数据。
+- `HANDSHAKE_TOTAL_TIMEOUT` 应为一个较短的超时等待时间，避免长时间等待非法客户端发送数据。
 - 服务端只读取恰好 112 字节作为 `AUTH_FRAME`；TCP 缓冲区中紧随其后的字节属于应用数据，必须保留并转发。
 - 认证过程中对 `AUTH_HMAC` 的比较需要使用常量时间比较函数来进行比较。
 - `USER_ID` 查表未命中时使用 dummy secret 计算一次等价 HMAC，抹平耗时差异。

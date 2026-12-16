@@ -194,10 +194,10 @@ func buildConnectors(cfg *config.Config, mode config.Mode, logger *slog.Logger) 
 			return nil, nil, err
 		}
 		dialer, err := asp.NewDialer(asp.DialerOptions{
-			BaseDialer:  &net.Dialer{Timeout: cfg.Tunnel.DialTimeout},
-			Hash:        spec,
-			Identity:    user,
-			AuthTimeout: cfg.Tunnel.AuthTimeout,
+			BaseDialer:            &net.Dialer{Timeout: cfg.Tunnel.DialTimeout},
+			Hash:                  spec,
+			Identity:              user,
+			HandshakeTotalTimeout: cfg.Tunnel.HandshakeTotalTimeout,
 		})
 		if err != nil {
 			return nil, nil, err
@@ -215,10 +215,10 @@ func buildConnectors(cfg *config.Config, mode config.Mode, logger *slog.Logger) 
 				return nil, nil, err
 			}
 			server, err := newASPTLSServer(asptls.ServerOptions{
-				Authenticator: authenticator,
-				Spec:          spec,
-				AuthTimeout:   cfg.Tunnel.AuthTimeout,
-				Logger:        logger,
+				Authenticator:         authenticator,
+				Spec:                  spec,
+				HandshakeTotalTimeout: cfg.Tunnel.HandshakeTotalTimeout,
+				Logger:                logger,
 			})
 			if err != nil {
 				return nil, nil, err
@@ -233,19 +233,19 @@ func buildConnectors(cfg *config.Config, mode config.Mode, logger *slog.Logger) 
 			return nil, nil, err
 		}
 		aspDialer, err := asp.NewDialer(asp.DialerOptions{
-			BaseDialer:  &net.Dialer{Timeout: cfg.Tunnel.DialTimeout},
-			Hash:        spec,
-			Identity:    user,
-			AuthTimeout: cfg.Tunnel.AuthTimeout,
+			BaseDialer:            &net.Dialer{Timeout: cfg.Tunnel.DialTimeout},
+			Hash:                  spec,
+			Identity:              user,
+			HandshakeTotalTimeout: cfg.Tunnel.HandshakeTotalTimeout,
 		})
 		if err != nil {
 			return nil, nil, err
 		}
 		client, err := newASPTLSClient(asptls.ClientOptions{
-			BaseDialer:  aspDialer,
-			Spec:        spec,
-			Identity:    user,
-			AuthTimeout: cfg.Tunnel.AuthTimeout,
+			BaseDialer:            aspDialer,
+			Spec:                  spec,
+			Identity:              user,
+			HandshakeTotalTimeout: cfg.Tunnel.HandshakeTotalTimeout,
 		})
 		if err != nil {
 			return nil, nil, err
@@ -272,11 +272,11 @@ func buildConnectors(cfg *config.Config, mode config.Mode, logger *slog.Logger) 
 			return nil, nil, err
 		}
 		dialer, err := hasp.NewDialer(hasp.DialerOptions{
-			BaseDialer:  &net.Dialer{Timeout: cfg.Tunnel.DialTimeout},
-			Hash:        spec,
-			Identity:    user,
-			AuthTimeout: cfg.Tunnel.AuthTimeout,
-			StepTimeout: cfg.Tunnel.HandshakeStepTimeout,
+			BaseDialer:            &net.Dialer{Timeout: cfg.Tunnel.DialTimeout},
+			Hash:                  spec,
+			Identity:              user,
+			HandshakeTotalTimeout: cfg.Tunnel.HandshakeTotalTimeout,
+			StepTimeout:           cfg.Tunnel.HandshakeStepTimeout,
 		})
 		if err != nil {
 			return nil, nil, err
@@ -294,10 +294,10 @@ func buildConnectors(cfg *config.Config, mode config.Mode, logger *slog.Logger) 
 				return nil, nil, err
 			}
 			server, err := newHASPTLSServer(hasptls.ServerOptions{
-				Authenticator: authenticator,
-				Spec:          spec,
-				AuthTimeout:   cfg.Tunnel.AuthTimeout,
-				Logger:        logger,
+				Authenticator:         authenticator,
+				Spec:                  spec,
+				HandshakeTotalTimeout: cfg.Tunnel.HandshakeTotalTimeout,
+				Logger:                logger,
 			})
 			if err != nil {
 				return nil, nil, err
@@ -312,20 +312,20 @@ func buildConnectors(cfg *config.Config, mode config.Mode, logger *slog.Logger) 
 			return nil, nil, err
 		}
 		haspDialer, err := hasp.NewDialer(hasp.DialerOptions{
-			BaseDialer:  &net.Dialer{Timeout: cfg.Tunnel.DialTimeout},
-			Hash:        spec,
-			Identity:    user,
-			AuthTimeout: cfg.Tunnel.AuthTimeout,
-			StepTimeout: cfg.Tunnel.HandshakeStepTimeout,
+			BaseDialer:            &net.Dialer{Timeout: cfg.Tunnel.DialTimeout},
+			Hash:                  spec,
+			Identity:              user,
+			HandshakeTotalTimeout: cfg.Tunnel.HandshakeTotalTimeout,
+			StepTimeout:           cfg.Tunnel.HandshakeStepTimeout,
 		})
 		if err != nil {
 			return nil, nil, err
 		}
 		client, err := newHASPTLSClient(hasptls.ClientOptions{
-			BaseDialer:  haspDialer,
-			Spec:        spec,
-			Identity:    user,
-			AuthTimeout: cfg.Tunnel.AuthTimeout,
+			BaseDialer:            haspDialer,
+			Spec:                  spec,
+			Identity:              user,
+			HandshakeTotalTimeout: cfg.Tunnel.HandshakeTotalTimeout,
 		})
 		if err != nil {
 			return nil, nil, err
@@ -335,10 +335,10 @@ func buildConnectors(cfg *config.Config, mode config.Mode, logger *slog.Logger) 
 	case config.ProtocolTLS:
 		if mode == config.ModeServer {
 			server, err := tlsproxy.NewStaticServer(tlsproxy.StaticServerOptions{
-				CertFile:    cfg.Tunnel.TLS.CertFile,
-				KeyFile:     cfg.Tunnel.TLS.KeyFile,
-				AuthTimeout: cfg.Tunnel.AuthTimeout,
-				Logger:      logger,
+				CertFile:              cfg.Tunnel.TLS.CertFile,
+				KeyFile:               cfg.Tunnel.TLS.KeyFile,
+				HandshakeTotalTimeout: cfg.Tunnel.HandshakeTotalTimeout,
+				Logger:                logger,
 			})
 			if err != nil {
 				return nil, nil, err
@@ -346,14 +346,14 @@ func buildConnectors(cfg *config.Config, mode config.Mode, logger *slog.Logger) 
 			return tunnel.TCPDialer{Timeout: cfg.Tunnel.DialTimeout}, server, nil
 		}
 		client, err := tlsproxy.NewStaticClient(tlsproxy.StaticClientOptions{
-			BaseDialer:           &net.Dialer{Timeout: cfg.Tunnel.DialTimeout},
-			CAFile:               cfg.Tunnel.TLS.CAFile,
-			ServerName:           cfg.Tunnel.TLS.ServerName,
-			InsecureSkipVerify:   cfg.Tunnel.TLS.InsecureSkipVerify,
-			SkipServerNameVerify: cfg.Tunnel.TLS.SkipServerNameVerify,
-			CertHash:             cfg.Tunnel.TLS.CertHash,
-			AuthTimeout:          cfg.Tunnel.AuthTimeout,
-			Logger:               logger,
+			BaseDialer:            &net.Dialer{Timeout: cfg.Tunnel.DialTimeout},
+			CAFile:                cfg.Tunnel.TLS.CAFile,
+			ServerName:            cfg.Tunnel.TLS.ServerName,
+			InsecureSkipVerify:    cfg.Tunnel.TLS.InsecureSkipVerify,
+			SkipServerNameVerify:  cfg.Tunnel.TLS.SkipServerNameVerify,
+			CertHash:              cfg.Tunnel.TLS.CertHash,
+			HandshakeTotalTimeout: cfg.Tunnel.HandshakeTotalTimeout,
+			Logger:                logger,
 		})
 		if err != nil {
 			return nil, nil, err
@@ -372,13 +372,13 @@ func buildASPAuthenticator(cfg *config.Config, spec hashspec.Spec, protocol stri
 		return nil, err
 	}
 	return asp.NewAuthenticator(asp.AuthenticatorOptions{
-		Hash:        spec,
-		Registry:    registry,
-		Protocol:    protocol,
-		AcceptTime:  cfg.Tunnel.AcceptTime,
-		Capacity:    cfg.Tunnel.ReplayCacheCapacity,
-		AuthTimeout: cfg.Tunnel.AuthTimeout,
-		Logger:      logger,
+		Hash:                  spec,
+		Registry:              registry,
+		Protocol:              protocol,
+		AcceptTime:            cfg.Tunnel.AcceptTime,
+		Capacity:              cfg.Tunnel.ReplayCacheCapacity,
+		HandshakeTotalTimeout: cfg.Tunnel.HandshakeTotalTimeout,
+		Logger:                logger,
 	})
 }
 
@@ -389,12 +389,12 @@ func buildHASPAuthenticator(cfg *config.Config, spec hashspec.Spec, protocol str
 		return nil, err
 	}
 	return hasp.NewAuthenticator(hasp.AuthenticatorOptions{
-		Hash:        spec,
-		Registry:    registry,
-		Protocol:    protocol,
-		AuthTimeout: cfg.Tunnel.AuthTimeout,
-		StepTimeout: cfg.Tunnel.HandshakeStepTimeout,
-		Logger:      logger,
+		Hash:                  spec,
+		Registry:              registry,
+		Protocol:              protocol,
+		HandshakeTotalTimeout: cfg.Tunnel.HandshakeTotalTimeout,
+		StepTimeout:           cfg.Tunnel.HandshakeStepTimeout,
+		Logger:                logger,
 	})
 }
 

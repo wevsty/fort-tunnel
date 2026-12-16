@@ -11,17 +11,17 @@ import (
 
 // StaticServerOptions 配置透明 TLS 代理服务端。
 type StaticServerOptions struct {
-	CertFile    string
-	KeyFile     string
-	AuthTimeout time.Duration
-	Logger      *slog.Logger
+	CertFile              string
+	KeyFile               string
+	HandshakeTotalTimeout time.Duration
+	Logger                *slog.Logger
 }
 
 // StaticServer 使用配置中的证书终止 TLS，把明文交给后端。
 type StaticServer struct {
-	config      *tls.Config
-	authTimeout time.Duration
-	logger      *slog.Logger
+	config                *tls.Config
+	HandshakeTotalTimeout time.Duration
+	logger                *slog.Logger
 }
 
 // NewStaticServer 加载证书并创建透明 TLS 握手器。
@@ -29,8 +29,8 @@ func NewStaticServer(options StaticServerOptions) (*StaticServer, error) {
 	if options.CertFile == "" || options.KeyFile == "" {
 		return nil, fmt.Errorf("TLS certificate and key are required")
 	}
-	if options.AuthTimeout <= 0 {
-		return nil, fmt.Errorf("auth timeout must be positive")
+	if options.HandshakeTotalTimeout <= 0 {
+		return nil, fmt.Errorf("handshake total timeout must be positive")
 	}
 	if options.Logger == nil {
 		options.Logger = slog.Default()
@@ -46,8 +46,8 @@ func NewStaticServer(options StaticServerOptions) (*StaticServer, error) {
 			MinVersion:   tls.VersionTLS13,
 			Certificates: []tls.Certificate{certificate},
 		},
-		authTimeout: options.AuthTimeout,
-		logger:      options.Logger,
+		HandshakeTotalTimeout: options.HandshakeTotalTimeout,
+		logger:                options.Logger,
 	}, nil
 }
 
@@ -57,7 +57,7 @@ func (s *StaticServer) Handshake(ctx context.Context, conn net.Conn) (net.Conn, 
 		return nil, fmt.Errorf("connection is nil")
 	}
 
-	deadline := time.Now().Add(s.authTimeout)
+	deadline := time.Now().Add(s.HandshakeTotalTimeout)
 	handshakeCtx, cancel := context.WithDeadline(ctx, deadline)
 	defer cancel()
 

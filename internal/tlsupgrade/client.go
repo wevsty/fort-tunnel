@@ -15,20 +15,20 @@ import (
 
 // ClientOptions 配置认证后的 TLS 1.3 升级客户端。
 type ClientOptions struct {
-	BaseDialer  tunnel.ConnDialer
-	Spec        hashspec.Spec
-	ProtocolTag string
-	Protocol    string
-	Identity    identity.Identity
-	AuthTimeout time.Duration
+	BaseDialer            tunnel.ConnDialer
+	Spec                  hashspec.Spec
+	ProtocolTag           string
+	Protocol              string
+	Identity              identity.Identity
+	HandshakeTotalTimeout time.Duration
 }
 
 // Client 在底层已认证拨号之上执行 TLS 1.3 双向认证。
 type Client struct {
-	baseDialer  tunnel.ConnDialer
-	config      *tls.Config
-	protocol    string
-	authTimeout time.Duration
+	baseDialer            tunnel.ConnDialer
+	config                *tls.Config
+	protocol              string
+	HandshakeTotalTimeout time.Duration
 }
 
 // NewClient 创建认证后的 TLS 升级客户端。
@@ -45,8 +45,8 @@ func NewClient(options ClientOptions) (*Client, error) {
 	if options.Protocol == "" {
 		return nil, fmt.Errorf("protocol is empty")
 	}
-	if options.AuthTimeout <= 0 {
-		return nil, fmt.Errorf("auth timeout must be positive")
+	if options.HandshakeTotalTimeout <= 0 {
+		return nil, fmt.Errorf("handshake total timeout must be positive")
 	}
 
 	credentials, err := tlsidentity.Build(
@@ -59,10 +59,10 @@ func NewClient(options ClientOptions) (*Client, error) {
 		return nil, err
 	}
 	return &Client{
-		baseDialer:  options.BaseDialer,
-		config:      tlsidentity.ClientConfig(credentials),
-		protocol:    options.Protocol,
-		authTimeout: options.AuthTimeout,
+		baseDialer:            options.BaseDialer,
+		config:                tlsidentity.ClientConfig(credentials),
+		protocol:              options.Protocol,
+		HandshakeTotalTimeout: options.HandshakeTotalTimeout,
 	}, nil
 }
 
@@ -73,7 +73,7 @@ func (c *Client) DialContext(ctx context.Context, network, address string) (net.
 		return nil, fmt.Errorf("%s dial %q: %w", c.protocol, address, err)
 	}
 
-	deadline := time.Now().Add(c.authTimeout)
+	deadline := time.Now().Add(c.HandshakeTotalTimeout)
 	handshakeCtx, cancel := context.WithDeadline(ctx, deadline)
 	defer cancel()
 

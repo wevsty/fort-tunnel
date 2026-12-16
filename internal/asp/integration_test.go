@@ -62,21 +62,21 @@ func TestASPEndToEnd(t *testing.T) {
 	logger := aspDiscardLogger()
 
 	authenticator, err := NewAuthenticator(AuthenticatorOptions{
-		Hash:        spec,
-		Registry:    registry,
-		Protocol:    "asp",
-		AcceptTime:  60 * time.Second,
-		AuthTimeout: 2 * time.Second,
-		Logger:      logger,
+		Hash:                  spec,
+		Registry:              registry,
+		Protocol:              "asp",
+		AcceptTime:            60 * time.Second,
+		HandshakeTotalTimeout: 2 * time.Second,
+		Logger:                logger,
 	})
 	if err != nil {
 		t.Fatalf("NewAuthenticator returned error: %v", err)
 	}
 	clientDialer, err := NewDialer(DialerOptions{
-		BaseDialer:  &net.Dialer{Timeout: 2 * time.Second},
-		Hash:        spec,
-		Identity:    identity,
-		AuthTimeout: 2 * time.Second,
+		BaseDialer:            &net.Dialer{Timeout: 2 * time.Second},
+		Hash:                  spec,
+		Identity:              identity,
+		HandshakeTotalTimeout: 2 * time.Second,
 	})
 	if err != nil {
 		t.Fatalf("NewDialer returned error: %v", err)
@@ -153,12 +153,12 @@ func TestASPAuthBeforeBackendDial(t *testing.T) {
 	logger := aspDiscardLogger()
 
 	authenticator, err := NewAuthenticator(AuthenticatorOptions{
-		Hash:        spec,
-		Registry:    registry,
-		Protocol:    "asp",
-		AcceptTime:  60 * time.Second,
-		AuthTimeout: 200 * time.Millisecond,
-		Logger:      logger,
+		Hash:                  spec,
+		Registry:              registry,
+		Protocol:              "asp",
+		AcceptTime:            60 * time.Second,
+		HandshakeTotalTimeout: 200 * time.Millisecond,
+		Logger:                logger,
 	})
 	if err != nil {
 		t.Fatalf("NewAuthenticator returned error: %v", err)

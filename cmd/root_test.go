@@ -183,12 +183,12 @@ func TestBuildConnectors(t *testing.T) {
 	users := []auth.User{{Name: "alice", Secret: strings.Repeat("a", 32)}}
 	base := config.Config{
 		Tunnel: config.TunnelConfig{
-			Protocol:      config.ProtocolASP,
-			HashAlgorithm: config.HashSHA3_256,
-			AcceptTime:    60 * time.Second,
-			AuthTimeout:   5 * time.Second,
-			DialTimeout:   2 * time.Second,
-			Users:         users,
+			Protocol:              config.ProtocolASP,
+			HashAlgorithm:         config.HashSHA3_256,
+			AcceptTime:            60 * time.Second,
+			HandshakeTotalTimeout: 5 * time.Second,
+			DialTimeout:           2 * time.Second,
+			Users:                 users,
 		},
 	}
 

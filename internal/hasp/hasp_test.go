@@ -113,11 +113,11 @@ func TestNewAuthenticatorValidation(t *testing.T) {
 	spec := testSpec(t)
 	registry := testRegistry(t, spec)
 	base := AuthenticatorOptions{
-		Hash:        spec,
-		Registry:    registry,
-		Protocol:    "hasp",
-		AuthTimeout: time.Second,
-		StepTimeout: time.Second,
+		Hash:                  spec,
+		Registry:              registry,
+		Protocol:              "hasp",
+		HandshakeTotalTimeout: time.Second,
+		StepTimeout:           time.Second,
 	}
 	cases := []struct {
 		name   string
@@ -126,7 +126,7 @@ func TestNewAuthenticatorValidation(t *testing.T) {
 		{"invalid hash", func(o *AuthenticatorOptions) { o.Hash = hashspec.Spec{} }},
 		{"nil registry", func(o *AuthenticatorOptions) { o.Registry = nil }},
 		{"invalid protocol", func(o *AuthenticatorOptions) { o.Protocol = "asp" }},
-		{"zero auth timeout", func(o *AuthenticatorOptions) { o.AuthTimeout = 0 }},
+		{"zero handshake total timeout", func(o *AuthenticatorOptions) { o.HandshakeTotalTimeout = 0 }},
 		{"zero step timeout", func(o *AuthenticatorOptions) { o.StepTimeout = 0 }},
 	}
 	for _, tc := range cases {
@@ -432,10 +432,10 @@ func TestDialerValidationAndErrors(t *testing.T) {
 	spec := testSpec(t)
 	user := testUser(t, spec, "alice", "alice-secret")
 	base := DialerOptions{
-		Hash:        spec,
-		Identity:    user,
-		AuthTimeout: time.Second,
-		StepTimeout: time.Second,
+		Hash:                  spec,
+		Identity:              user,
+		HandshakeTotalTimeout: time.Second,
+		StepTimeout:           time.Second,
 	}
 	cases := []struct {
 		name   string
@@ -444,7 +444,7 @@ func TestDialerValidationAndErrors(t *testing.T) {
 		{"invalid hash", func(o *DialerOptions) { o.Hash = hashspec.Spec{} }},
 		{"empty name", func(o *DialerOptions) { o.Identity = identity.Identity{Secret: []byte("x")} }},
 		{"empty secret", func(o *DialerOptions) { o.Identity = identity.Identity{Name: "alice"} }},
-		{"zero auth timeout", func(o *DialerOptions) { o.AuthTimeout = 0 }},
+		{"zero handshake total timeout", func(o *DialerOptions) { o.HandshakeTotalTimeout = 0 }},
 		{"zero step timeout", func(o *DialerOptions) { o.StepTimeout = 0 }},
 	}
 	for _, tc := range cases {

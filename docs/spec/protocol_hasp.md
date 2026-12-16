@@ -82,7 +82,7 @@ CLIENT_RESPONSE_HMAC = truncate_first_32_bytes(
    如验证成功则与指定后端建立连接开始转发数据。
    如验证失败则按认证失败处理。
 
-`AUTH_TIMEOUT` 默认为 5 秒，可配置；服务端从连接建立开始计时，全部认证步骤应在该时间内完成。
+`HANDSHAKE_TOTAL_TIMEOUT` 默认为 5 秒，可配置；服务端从连接建立开始计时，全部认证步骤应在该时间内完成。
 `HANDSHAKE_STEP_TIMEOUT` 默认为 3 秒，可配置；任意单一握手步骤都应该在该时间内完成。
 
 ## 注意事项

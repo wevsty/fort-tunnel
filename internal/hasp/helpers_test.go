@@ -206,13 +206,13 @@ func newTestAuthenticator(
 ) *Authenticator {
 	t.Helper()
 	authenticator, err := NewAuthenticator(AuthenticatorOptions{
-		Hash:        spec,
-		Registry:    registry,
-		Protocol:    "hasp",
-		AuthTimeout: time.Minute,
-		StepTimeout: time.Minute,
-		Logger:      logger,
-		Random:      random,
+		Hash:                  spec,
+		Registry:              registry,
+		Protocol:              "hasp",
+		HandshakeTotalTimeout: time.Minute,
+		StepTimeout:           time.Minute,
+		Logger:                logger,
+		Random:                random,
 	})
 	if err != nil {
 		t.Fatalf("NewAuthenticator returned error: %v", err)
@@ -229,11 +229,11 @@ func newTestDialer(
 ) *Dialer {
 	t.Helper()
 	dialer, err := NewDialer(DialerOptions{
-		Hash:        spec,
-		Identity:    user,
-		AuthTimeout: time.Minute,
-		StepTimeout: time.Minute,
-		Random:      random,
+		Hash:                  spec,
+		Identity:              user,
+		HandshakeTotalTimeout: time.Minute,
+		StepTimeout:           time.Minute,
+		Random:                random,
 	})
 	if err != nil {
 		t.Fatalf("NewDialer returned error: %v", err)

@@ -31,26 +31,26 @@ var ErrAuthentication = errors.New("authentication failed")
 
 // AuthenticatorOptions 配置服务端 ASP 认证器。
 type AuthenticatorOptions struct {
-	Hash        hashspec.Spec
-	Registry    *identity.Registry
-	Protocol    string
-	AcceptTime  time.Duration
-	Capacity    int
-	AuthTimeout time.Duration
-	Logger      *slog.Logger
-	Now         func() time.Time
+	Hash                  hashspec.Spec
+	Registry              *identity.Registry
+	Protocol              string
+	AcceptTime            time.Duration
+	Capacity              int
+	HandshakeTotalTimeout time.Duration
+	Logger                *slog.Logger
+	Now                   func() time.Time
 }
 
 // Authenticator 实现服务端 ASP 认证，并满足 tunnel.ConnHandshaker。
 type Authenticator struct {
-	hash        hashspec.Spec
-	registry    *identity.Registry
-	protocol    string
-	acceptTime  time.Duration
-	authTimeout time.Duration
-	logger      *slog.Logger
-	now         func() time.Time
-	replayCache *ttlcache.Cache[[SaltSize]byte, struct{}]
+	hash                  hashspec.Spec
+	registry              *identity.Registry
+	protocol              string
+	acceptTime            time.Duration
+	HandshakeTotalTimeout time.Duration
+	logger                *slog.Logger
+	now                   func() time.Time
+	replayCache           *ttlcache.Cache[[SaltSize]byte, struct{}]
 	// dummySecret 仅用于未知用户时执行等价 HMAC，抹平用户名存在性的时序差异，不参与真实认证。
 	dummySecret []byte
 }
@@ -71,8 +71,8 @@ func NewAuthenticator(options AuthenticatorOptions) (*Authenticator, error) {
 	if options.AcceptTime <= 0 {
 		return nil, fmt.Errorf("accept time must be positive")
 	}
-	if options.AuthTimeout <= 0 {
-		return nil, fmt.Errorf("auth timeout must be positive")
+	if options.HandshakeTotalTimeout <= 0 {
+		return nil, fmt.Errorf("handshake total timeout must be positive")
 	}
 	if options.Logger == nil {
 		options.Logger = slog.Default()
@@ -98,15 +98,15 @@ func NewAuthenticator(options AuthenticatorOptions) (*Authenticator, error) {
 	}
 
 	return &Authenticator{
-		hash:        options.Hash,
-		registry:    options.Registry,
-		protocol:    options.Protocol,
-		acceptTime:  options.AcceptTime,
-		authTimeout: options.AuthTimeout,
-		logger:      options.Logger,
-		now:         options.Now,
-		replayCache: replayCache,
-		dummySecret: identity.NewDummySecret(options.Hash),
+		hash:                  options.Hash,
+		registry:              options.Registry,
+		protocol:              options.Protocol,
+		acceptTime:            options.AcceptTime,
+		HandshakeTotalTimeout: options.HandshakeTotalTimeout,
+		logger:                options.Logger,
+		now:                   options.Now,
+		replayCache:           replayCache,
+		dummySecret:           identity.NewDummySecret(options.Hash),
 	}, nil
 }
 
@@ -123,7 +123,7 @@ func (a *Authenticator) HandshakeIdentity(ctx context.Context, conn net.Conn) (n
 		return nil, identity.Identity{}, fmt.Errorf("connection is nil")
 	}
 
-	if err := conn.SetReadDeadline(time.Now().Add(a.authTimeout)); err != nil {
+	if err := conn.SetReadDeadline(time.Now().Add(a.HandshakeTotalTimeout)); err != nil {
 		return nil, identity.Identity{}, fmt.Errorf("set ASP auth deadline: %w", err)
 	}
 

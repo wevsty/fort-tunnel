@@ -20,9 +20,9 @@ func TestDialerWritesFixedFrame(t *testing.T) {
 	salt := testSalt(5)
 
 	dialer, err := NewDialer(DialerOptions{
-		Hash:        spec,
-		Identity:    identity,
-		AuthTimeout: time.Second,
+		Hash:                  spec,
+		Identity:              identity,
+		HandshakeTotalTimeout: time.Second,
 		Now: func() time.Time {
 			return now
 		},
@@ -117,10 +117,10 @@ func TestDialContextAuthenticates(t *testing.T) {
 	}()
 
 	dialer, err := NewDialer(DialerOptions{
-		BaseDialer:  &net.Dialer{Timeout: 2 * time.Second},
-		Hash:        spec,
-		Identity:    identity,
-		AuthTimeout: time.Second,
+		BaseDialer:            &net.Dialer{Timeout: 2 * time.Second},
+		Hash:                  spec,
+		Identity:              identity,
+		HandshakeTotalTimeout: time.Second,
 	})
 	if err != nil {
 		t.Fatalf("NewDialer returned error: %v", err)

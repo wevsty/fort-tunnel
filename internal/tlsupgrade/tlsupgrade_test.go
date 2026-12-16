@@ -28,11 +28,11 @@ func newTestServer(t *testing.T, spec hashspec.Spec, user identity.Identity, log
 		Authenticator: funcAuthenticator(func(_ context.Context, conn net.Conn) (net.Conn, identity.Identity, error) {
 			return conn, user, nil
 		}),
-		Spec:        spec,
-		ProtocolTag: "ASPTLS-v2",
-		Protocol:    "asptls",
-		AuthTimeout: 2 * time.Second,
-		Logger:      logger,
+		Spec:                  spec,
+		ProtocolTag:           "ASPTLS-v2",
+		Protocol:              "asptls",
+		HandshakeTotalTimeout: 2 * time.Second,
+		Logger:                logger,
 	})
 	if err != nil {
 		t.Fatalf("NewServer returned error: %v", err)
@@ -48,10 +48,10 @@ func TestNewServerValidation(t *testing.T) {
 		Authenticator: funcAuthenticator(func(_ context.Context, conn net.Conn) (net.Conn, identity.Identity, error) {
 			return conn, user, nil
 		}),
-		Spec:        spec,
-		ProtocolTag: "ASPTLS-v2",
-		Protocol:    "asptls",
-		AuthTimeout: time.Second,
+		Spec:                  spec,
+		ProtocolTag:           "ASPTLS-v2",
+		Protocol:              "asptls",
+		HandshakeTotalTimeout: time.Second,
 	}
 
 	cases := []struct {
@@ -62,7 +62,7 @@ func TestNewServerValidation(t *testing.T) {
 		{"invalid spec", func(o *ServerOptions) { o.Spec = hashspec.Spec{} }},
 		{"empty tag", func(o *ServerOptions) { o.ProtocolTag = "" }},
 		{"empty protocol", func(o *ServerOptions) { o.Protocol = "" }},
-		{"zero timeout", func(o *ServerOptions) { o.AuthTimeout = 0 }},
+		{"zero timeout", func(o *ServerOptions) { o.HandshakeTotalTimeout = 0 }},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -161,7 +161,7 @@ func TestServerHandshakeErrors(t *testing.T) {
 				return nil, identity.Identity{}, authErr
 			}),
 			Spec: spec, ProtocolTag: "ASPTLS-v2", Protocol: "asptls",
-			AuthTimeout: time.Second, Logger: discardLogger(),
+			HandshakeTotalTimeout: time.Second, Logger: discardLogger(),
 		})
 		if err != nil {
 			t.Fatalf("NewServer returned error: %v", err)
@@ -181,12 +181,12 @@ func TestServerHandshakeErrors(t *testing.T) {
 			authenticator: funcAuthenticator(func(_ context.Context, conn net.Conn) (net.Conn, identity.Identity, error) {
 				return conn, user, nil
 			}),
-			spec:        hashspec.Spec{},
-			protocolTag: "ASPTLS-v2",
-			protocol:    "asptls",
-			authTimeout: time.Second,
-			logger:      discardLogger(),
-			configs:     make(map[uint64]*tls.Config),
+			spec:                  hashspec.Spec{},
+			protocolTag:           "ASPTLS-v2",
+			protocol:              "asptls",
+			HandshakeTotalTimeout: time.Second,
+			logger:                discardLogger(),
+			configs:               make(map[uint64]*tls.Config),
 		}
 		if _, err := broken.Handshake(context.Background(), serverConn); err == nil {
 			t.Fatal("expected config derivation error")
@@ -199,7 +199,7 @@ func TestServerHandshakeErrors(t *testing.T) {
 				return conn, user, nil
 			}),
 			Spec: spec, ProtocolTag: "ASPTLS-v2", Protocol: "asptls",
-			AuthTimeout: time.Second, Logger: discardLogger(),
+			HandshakeTotalTimeout: time.Second, Logger: discardLogger(),
 		})
 		if err != nil {
 			t.Fatalf("NewServer returned error: %v", err)
@@ -277,12 +277,12 @@ func TestNewClientValidation(t *testing.T) {
 	spec := testSpec(t)
 	user := testIdentity(t, spec)
 	base := ClientOptions{
-		BaseDialer:  fakeDialer{conn: &fakeConn{}},
-		Spec:        spec,
-		ProtocolTag: "ASPTLS-v2",
-		Protocol:    "asptls",
-		Identity:    user,
-		AuthTimeout: time.Second,
+		BaseDialer:            fakeDialer{conn: &fakeConn{}},
+		Spec:                  spec,
+		ProtocolTag:           "ASPTLS-v2",
+		Protocol:              "asptls",
+		Identity:              user,
+		HandshakeTotalTimeout: time.Second,
 	}
 	cases := []struct {
 		name   string
@@ -292,7 +292,7 @@ func TestNewClientValidation(t *testing.T) {
 		{"invalid spec", func(o *ClientOptions) { o.Spec = hashspec.Spec{} }},
 		{"empty tag", func(o *ClientOptions) { o.ProtocolTag = "" }},
 		{"empty protocol", func(o *ClientOptions) { o.Protocol = "" }},
-		{"zero timeout", func(o *ClientOptions) { o.AuthTimeout = 0 }},
+		{"zero timeout", func(o *ClientOptions) { o.HandshakeTotalTimeout = 0 }},
 		{"invalid credentials", func(o *ClientOptions) { o.Identity.Secret = nil }},
 	}
 	for _, tc := range cases {
@@ -327,12 +327,12 @@ func TestClientDialContextSuccess(t *testing.T) {
 	}()
 
 	client, err := NewClient(ClientOptions{
-		BaseDialer:  fakeDialer{conn: clientConn},
-		Spec:        spec,
-		ProtocolTag: "ASPTLS-v2",
-		Protocol:    "asptls",
-		Identity:    user,
-		AuthTimeout: 2 * time.Second,
+		BaseDialer:            fakeDialer{conn: clientConn},
+		Spec:                  spec,
+		ProtocolTag:           "ASPTLS-v2",
+		Protocol:              "asptls",
+		Identity:              user,
+		HandshakeTotalTimeout: 2 * time.Second,
 	})
 	if err != nil {
 		t.Fatalf("NewClient returned error: %v", err)
@@ -360,12 +360,12 @@ func TestClientDialContextErrors(t *testing.T) {
 	user := testIdentity(t, spec)
 	newClient := func(dialer fakeDialer) *Client {
 		client, err := NewClient(ClientOptions{
-			BaseDialer:  dialer,
-			Spec:        spec,
-			ProtocolTag: "ASPTLS-v2",
-			Protocol:    "asptls",
-			Identity:    user,
-			AuthTimeout: time.Second,
+			BaseDialer:            dialer,
+			Spec:                  spec,
+			ProtocolTag:           "ASPTLS-v2",
+			Protocol:              "asptls",
+			Identity:              user,
+			HandshakeTotalTimeout: time.Second,
 		})
 		if err != nil {
 			t.Fatalf("NewClient returned error: %v", err)

@@ -72,12 +72,12 @@ func makeFrame(spec HashSpec, identity Identity, salt [SaltSize]byte, timestamp 
 func newTestAuthenticator(t *testing.T, spec HashSpec, registry *Registry, now time.Time, timeout time.Duration) *Authenticator {
 	t.Helper()
 	authenticator, err := NewAuthenticator(AuthenticatorOptions{
-		Hash:        spec,
-		Registry:    registry,
-		Protocol:    "asp",
-		AcceptTime:  60 * time.Second,
-		AuthTimeout: timeout,
-		Logger:      aspDiscardLogger(),
+		Hash:                  spec,
+		Registry:              registry,
+		Protocol:              "asp",
+		AcceptTime:            60 * time.Second,
+		HandshakeTotalTimeout: timeout,
+		Logger:                aspDiscardLogger(),
 		Now: func() time.Time {
 			return now
 		},
@@ -246,13 +246,13 @@ func TestAuthenticatorHonorsReplayCacheCapacity(t *testing.T) {
 	now := time.Unix(1700000000, 0)
 
 	authenticator, err := NewAuthenticator(AuthenticatorOptions{
-		Hash:        spec,
-		Registry:    registry,
-		Protocol:    "asp",
-		AcceptTime:  60 * time.Second,
-		Capacity:    1,
-		AuthTimeout: time.Second,
-		Logger:      aspDiscardLogger(),
+		Hash:                  spec,
+		Registry:              registry,
+		Protocol:              "asp",
+		AcceptTime:            60 * time.Second,
+		Capacity:              1,
+		HandshakeTotalTimeout: time.Second,
+		Logger:                aspDiscardLogger(),
 		Now: func() time.Time {
 			return now
 		},
@@ -285,12 +285,12 @@ func TestAuthenticatorLogsReplayAttack(t *testing.T) {
 	var output bytes.Buffer
 	logger := slog.New(slog.NewJSONHandler(&output, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	authenticator, err := NewAuthenticator(AuthenticatorOptions{
-		Hash:        spec,
-		Registry:    registry,
-		Protocol:    "asp",
-		AcceptTime:  60 * time.Second,
-		AuthTimeout: time.Second,
-		Logger:      logger,
+		Hash:                  spec,
+		Registry:              registry,
+		Protocol:              "asp",
+		AcceptTime:            60 * time.Second,
+		HandshakeTotalTimeout: time.Second,
+		Logger:                logger,
 		Now: func() time.Time {
 			return now
 		},
@@ -348,8 +348,8 @@ func TestAuthenticatorRejectsShortFrame(t *testing.T) {
 	}
 }
 
-// TestAuthenticatorAuthTimeout 检查认证超时。
-func TestAuthenticatorAuthTimeout(t *testing.T) {
+// TestAuthenticatorHandshakeTotalTimeout 检查认证超时。
+func TestAuthenticatorHandshakeTotalTimeout(t *testing.T) {
 	spec := mustSpec(t, "blake2b-256")
 	registry := mustRegistry(t, spec, []auth.User{{Name: "alice", Secret: "alice-secret"}})
 	now := time.Unix(1700000000, 0)
@@ -366,7 +366,7 @@ func TestAuthenticatorAuthTimeout(t *testing.T) {
 		t.Fatalf("handshake error = %v, want ErrAuthentication", err)
 	}
 	if elapsed > 2*time.Second {
-		t.Fatalf("auth timeout took too long: %v", elapsed)
+		t.Fatalf("handshake total timeout took too long: %v", elapsed)
 	}
 }
 
@@ -412,12 +412,12 @@ func TestAuthenticatorLogsStableFields(t *testing.T) {
 		var output bytes.Buffer
 		logger := slog.New(slog.NewJSONHandler(&output, &slog.HandlerOptions{Level: slog.LevelDebug}))
 		authenticator, err := NewAuthenticator(AuthenticatorOptions{
-			Hash:        spec,
-			Registry:    registry,
-			Protocol:    "asp",
-			AcceptTime:  60 * time.Second,
-			AuthTimeout: time.Second,
-			Logger:      logger,
+			Hash:                  spec,
+			Registry:              registry,
+			Protocol:              "asp",
+			AcceptTime:            60 * time.Second,
+			HandshakeTotalTimeout: time.Second,
+			Logger:                logger,
 			Now: func() time.Time {
 				return now
 			},
@@ -468,12 +468,12 @@ func TestAuthenticatorLogsStableFields(t *testing.T) {
 		var output bytes.Buffer
 		logger := slog.New(slog.NewJSONHandler(&output, &slog.HandlerOptions{Level: slog.LevelDebug}))
 		authenticator, err := NewAuthenticator(AuthenticatorOptions{
-			Hash:        spec,
-			Registry:    registry,
-			Protocol:    "asp",
-			AcceptTime:  60 * time.Second,
-			AuthTimeout: time.Second,
-			Logger:      logger,
+			Hash:                  spec,
+			Registry:              registry,
+			Protocol:              "asp",
+			AcceptTime:            60 * time.Second,
+			HandshakeTotalTimeout: time.Second,
+			Logger:                logger,
 			Now: func() time.Time {
 				return now
 			},
@@ -525,12 +525,12 @@ func TestAuthenticationFailureLogsAreNotRateLimited(t *testing.T) {
 	var output bytes.Buffer
 	logger := slog.New(slog.NewJSONHandler(&output, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	authenticator, err := NewAuthenticator(AuthenticatorOptions{
-		Hash:        spec,
-		Registry:    registry,
-		Protocol:    "asp",
-		AcceptTime:  60 * time.Second,
-		AuthTimeout: time.Second,
-		Logger:      logger,
+		Hash:                  spec,
+		Registry:              registry,
+		Protocol:              "asp",
+		AcceptTime:            60 * time.Second,
+		HandshakeTotalTimeout: time.Second,
+		Logger:                logger,
 		Now: func() time.Time {
 			return now
 		},

@@ -57,14 +57,14 @@ const (
 	DefaultAcceptTime = 60 * time.Second
 	// MaxAcceptTime 是 accept_time 允许的最大值。
 	// 上限用于防止畸形配置在换算成 time.Duration 时发生整数回绕。
-	MaxAcceptTime               = time.Hour
-	DefaultAuthTimeout          = 5 * time.Second
-	DefaultHandshakeStepTimeout = 3 * time.Second
-	DefaultDialTimeout          = 10 * time.Second
-	DefaultIdleTimeout          = time.Duration(0)
-	DefaultHashAlgorithm        = HashBLAKE2b256
-	DefaultLogLevel             = "info"
-	DefaultLogFormat            = "text"
+	MaxAcceptTime                = time.Hour
+	DefaultHandshakeTotalTimeout = 5 * time.Second
+	DefaultHandshakeStepTimeout  = 3 * time.Second
+	DefaultDialTimeout           = 10 * time.Second
+	DefaultIdleTimeout           = time.Duration(0)
+	DefaultHashAlgorithm         = HashBLAKE2b256
+	DefaultLogLevel              = "info"
+	DefaultLogFormat             = "text"
 
 	DefaultReloadInterval     = time.Hour
 	DefaultDynamicBlockWindow = 10 * time.Minute
@@ -117,19 +117,19 @@ type DynamicBlockConfig struct {
 
 // TunnelConfig 对应 YAML 中的 listen 区块。
 type TunnelConfig struct {
-	Listen               string
-	Connect              string
-	Protocol             Protocol
-	HashAlgorithm        HashAlgorithm
-	AcceptTime           time.Duration
-	ReplayCacheCapacity  int
-	AuthTimeout          time.Duration
-	HandshakeStepTimeout time.Duration
-	DialTimeout          time.Duration
-	IdleTimeout          time.Duration
-	Users                []auth.User
-	UsersFile            string
-	TLS                  TLSConfig
+	Listen                string
+	Connect               string
+	Protocol              Protocol
+	HashAlgorithm         HashAlgorithm
+	AcceptTime            time.Duration
+	ReplayCacheCapacity   int
+	HandshakeTotalTimeout time.Duration
+	HandshakeStepTimeout  time.Duration
+	DialTimeout           time.Duration
+	IdleTimeout           time.Duration
+	Users                 []auth.User
+	UsersFile             string
+	TLS                   TLSConfig
 }
 
 // TLSConfig 对应透明 TLS 使用的证书与客户端校验配置。
@@ -157,20 +157,20 @@ type rawConfig struct {
 }
 
 type rawListen struct {
-	Mode                 string    `yaml:"mode"`
-	Listen               string    `yaml:"listen"`
-	Connect              string    `yaml:"connect"`
-	Protocol             string    `yaml:"protocol"`
-	HashAlgorithm        string    `yaml:"hash_algorithm"`
-	AcceptTime           *int      `yaml:"accept_time"`
-	ReplayCacheCapacity  *int      `yaml:"replay_cache_capacity"`
-	AuthTimeout          *duration `yaml:"auth_timeout"`
-	HandshakeStepTimeout *duration `yaml:"handshake_step_timeout"`
-	DialTimeout          *duration `yaml:"dial_timeout"`
-	IdleTimeout          *duration `yaml:"idle_timeout"`
-	Users                []string  `yaml:"users"`
-	UsersFile            string    `yaml:"users_file"`
-	TLS                  rawTLS    `yaml:"tls"`
+	Mode                  string    `yaml:"mode"`
+	Listen                string    `yaml:"listen"`
+	Connect               string    `yaml:"connect"`
+	Protocol              string    `yaml:"protocol"`
+	HashAlgorithm         string    `yaml:"hash_algorithm"`
+	AcceptTime            *int      `yaml:"accept_time"`
+	ReplayCacheCapacity   *int      `yaml:"replay_cache_capacity"`
+	HandshakeTotalTimeout *duration `yaml:"handshake_total_timeout"`
+	HandshakeStepTimeout  *duration `yaml:"handshake_step_timeout"`
+	DialTimeout           *duration `yaml:"dial_timeout"`
+	IdleTimeout           *duration `yaml:"idle_timeout"`
+	Users                 []string  `yaml:"users"`
+	UsersFile             string    `yaml:"users_file"`
+	TLS                   rawTLS    `yaml:"tls"`
 }
 
 type rawTLS struct {
@@ -255,14 +255,14 @@ func Load(path string) (*Config, error) {
 func (raw rawConfig) build(baseDir string) (*Config, error) {
 	cfg := &Config{
 		Tunnel: TunnelConfig{
-			Listen:               strings.TrimSpace(raw.Listen.Listen),
-			Connect:              strings.TrimSpace(raw.Listen.Connect),
-			AcceptTime:           DefaultAcceptTime,
-			ReplayCacheCapacity:  asp.DefaultReplayCacheCapacity,
-			AuthTimeout:          DefaultAuthTimeout,
-			HandshakeStepTimeout: DefaultHandshakeStepTimeout,
-			DialTimeout:          DefaultDialTimeout,
-			IdleTimeout:          DefaultIdleTimeout,
+			Listen:                strings.TrimSpace(raw.Listen.Listen),
+			Connect:               strings.TrimSpace(raw.Listen.Connect),
+			AcceptTime:            DefaultAcceptTime,
+			ReplayCacheCapacity:   asp.DefaultReplayCacheCapacity,
+			HandshakeTotalTimeout: DefaultHandshakeTotalTimeout,
+			HandshakeStepTimeout:  DefaultHandshakeStepTimeout,
+			DialTimeout:           DefaultDialTimeout,
+			IdleTimeout:           DefaultIdleTimeout,
 		},
 		Log: LogConfig{
 			Level:  DefaultLogLevel,
@@ -299,10 +299,10 @@ func (raw rawConfig) build(baseDir string) (*Config, error) {
 	if raw.Listen.ReplayCacheCapacity != nil {
 		cfg.Tunnel.ReplayCacheCapacity = *raw.Listen.ReplayCacheCapacity
 	}
-	if raw.Listen.AuthTimeout != nil {
-		cfg.Tunnel.AuthTimeout = raw.Listen.AuthTimeout.value()
-		if cfg.Tunnel.AuthTimeout <= 0 {
-			return nil, fmt.Errorf("auth_timeout must be positive")
+	if raw.Listen.HandshakeTotalTimeout != nil {
+		cfg.Tunnel.HandshakeTotalTimeout = raw.Listen.HandshakeTotalTimeout.value()
+		if cfg.Tunnel.HandshakeTotalTimeout <= 0 {
+			return nil, fmt.Errorf("handshake_total_timeout must be positive")
 		}
 	}
 	if raw.Listen.HandshakeStepTimeout != nil {
@@ -524,8 +524,8 @@ func (c *Config) Validate() error {
 	if c.Tunnel.AcceptTime > MaxAcceptTime {
 		return fmt.Errorf("accept_time must not exceed %d seconds", maxAcceptSeconds())
 	}
-	if c.Tunnel.AuthTimeout <= 0 {
-		return fmt.Errorf("auth_timeout must be positive")
+	if c.Tunnel.HandshakeTotalTimeout <= 0 {
+		return fmt.Errorf("handshake_total_timeout must be positive")
 	}
 	if c.Tunnel.HandshakeStepTimeout <= 0 {
 		return fmt.Errorf("handshake_step_timeout must be positive")

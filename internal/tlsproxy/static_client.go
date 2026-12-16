@@ -19,29 +19,29 @@ import (
 
 // StaticClientOptions 配置透明 TLS 客户端。
 type StaticClientOptions struct {
-	BaseDialer           tunnel.ConnDialer
-	CAFile               string
-	ServerName           string
-	InsecureSkipVerify   bool
-	SkipServerNameVerify bool
-	CertHash             string
-	AuthTimeout          time.Duration
-	Logger               *slog.Logger
+	BaseDialer            tunnel.ConnDialer
+	CAFile                string
+	ServerName            string
+	InsecureSkipVerify    bool
+	SkipServerNameVerify  bool
+	CertHash              string
+	HandshakeTotalTimeout time.Duration
+	Logger                *slog.Logger
 }
 
 // StaticClient 连接透明 TLS 服务端，并把解密后的连接交给转发层。
 type StaticClient struct {
-	baseDialer  tunnel.ConnDialer
-	config      *tls.Config
-	authTimeout time.Duration
+	baseDialer            tunnel.ConnDialer
+	config                *tls.Config
+	HandshakeTotalTimeout time.Duration
 }
 
 var _ tunnel.ConnDialer = (*StaticClient)(nil)
 
 // NewStaticClient 创建透明 TLS 客户端。
 func NewStaticClient(options StaticClientOptions) (*StaticClient, error) {
-	if options.AuthTimeout <= 0 {
-		return nil, fmt.Errorf("auth timeout must be positive")
+	if options.HandshakeTotalTimeout <= 0 {
+		return nil, fmt.Errorf("handshake total timeout must be positive")
 	}
 	if options.BaseDialer == nil {
 		options.BaseDialer = &net.Dialer{}
@@ -132,9 +132,9 @@ func NewStaticClient(options StaticClientOptions) (*StaticClient, error) {
 	}
 
 	return &StaticClient{
-		baseDialer:  options.BaseDialer,
-		config:      config,
-		authTimeout: options.AuthTimeout,
+		baseDialer:            options.BaseDialer,
+		config:                config,
+		HandshakeTotalTimeout: options.HandshakeTotalTimeout,
 	}, nil
 }
 
@@ -156,7 +156,7 @@ func (c *StaticClient) DialContext(ctx context.Context, network, address string)
 		config = clone
 	}
 
-	deadline := time.Now().Add(c.authTimeout)
+	deadline := time.Now().Add(c.HandshakeTotalTimeout)
 	handshakeCtx, cancel := context.WithDeadline(ctx, deadline)
 	defer cancel()
 

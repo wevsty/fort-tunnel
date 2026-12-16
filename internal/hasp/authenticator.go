@@ -30,24 +30,24 @@ var ErrAuthentication = errors.New("authentication failed")
 
 // AuthenticatorOptions 配置服务端 HASP 认证器。
 type AuthenticatorOptions struct {
-	Hash        hashspec.Spec
-	Registry    *identity.Registry
-	Protocol    string
-	AuthTimeout time.Duration
-	StepTimeout time.Duration
-	Logger      *slog.Logger
-	Random      io.Reader
+	Hash                  hashspec.Spec
+	Registry              *identity.Registry
+	Protocol              string
+	HandshakeTotalTimeout time.Duration
+	StepTimeout           time.Duration
+	Logger                *slog.Logger
+	Random                io.Reader
 }
 
 // Authenticator 实现服务端 HASP 认证，并满足 tunnel.ConnHandshaker。
 type Authenticator struct {
-	hash        hashspec.Spec
-	registry    *identity.Registry
-	protocol    string
-	authTimeout time.Duration
-	stepTimeout time.Duration
-	logger      *slog.Logger
-	random      io.Reader
+	hash                  hashspec.Spec
+	registry              *identity.Registry
+	protocol              string
+	HandshakeTotalTimeout time.Duration
+	stepTimeout           time.Duration
+	logger                *slog.Logger
+	random                io.Reader
 	// dummySecret 仅用于未知用户时执行等价 HMAC，抹平用户名存在性的时序差异，不参与真实认证。
 	dummySecret []byte
 }
@@ -65,8 +65,8 @@ func NewAuthenticator(options AuthenticatorOptions) (*Authenticator, error) {
 	default:
 		return nil, fmt.Errorf("invalid protocol %q", options.Protocol)
 	}
-	if options.AuthTimeout <= 0 {
-		return nil, fmt.Errorf("auth timeout must be positive")
+	if options.HandshakeTotalTimeout <= 0 {
+		return nil, fmt.Errorf("handshake total timeout must be positive")
 	}
 	if options.StepTimeout <= 0 {
 		return nil, fmt.Errorf("step timeout must be positive")
@@ -79,14 +79,14 @@ func NewAuthenticator(options AuthenticatorOptions) (*Authenticator, error) {
 	}
 
 	return &Authenticator{
-		hash:        options.Hash,
-		registry:    options.Registry,
-		protocol:    options.Protocol,
-		authTimeout: options.AuthTimeout,
-		stepTimeout: options.StepTimeout,
-		logger:      options.Logger,
-		random:      options.Random,
-		dummySecret: identity.NewDummySecret(options.Hash),
+		hash:                  options.Hash,
+		registry:              options.Registry,
+		protocol:              options.Protocol,
+		HandshakeTotalTimeout: options.HandshakeTotalTimeout,
+		stepTimeout:           options.StepTimeout,
+		logger:                options.Logger,
+		random:                options.Random,
+		dummySecret:           identity.NewDummySecret(options.Hash),
 	}, nil
 }
 
@@ -102,7 +102,7 @@ func (a *Authenticator) HandshakeIdentity(ctx context.Context, conn net.Conn) (n
 		return nil, identity.Identity{}, fmt.Errorf("connection is nil")
 	}
 
-	overall := time.Now().Add(a.authTimeout)
+	overall := time.Now().Add(a.HandshakeTotalTimeout)
 	stop := context.AfterFunc(ctx, func() {
 		_ = conn.Close()
 	})

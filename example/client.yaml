@@ -31,8 +31,8 @@ listen:
   # 取值 1..3600，超出上限会在配置校验阶段拒绝启动。
   accept_time: 60
 
-  # 从连接建立到写完 ASP 认证帧/完成 TLS 握手的超时。
-  auth_timeout: "5s"
+  # 从连接建立到写完认证帧/完成 TLS 握手的总超时；HASP/HASPTLS 时也作为全部认证步骤的总封顶。
+  handshake_total_timeout: "5s"
 
   # 单个 HASP 握手步骤的超时；仅 hasp/hasptls 使用。
   handshake_step_timeout: "3s"

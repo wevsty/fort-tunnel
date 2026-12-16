@@ -23,10 +23,10 @@ const protocolName = "hasptls"
 
 // ServerOptions 配置 HASPTLS 服务端。
 type ServerOptions struct {
-	Authenticator *hasp.Authenticator
-	Spec          hashspec.Spec
-	AuthTimeout   time.Duration
-	Logger        *slog.Logger
+	Authenticator         *hasp.Authenticator
+	Spec                  hashspec.Spec
+	HandshakeTotalTimeout time.Duration
+	Logger                *slog.Logger
 }
 
 // Server 先执行 HASP 认证，再执行 TLS 1.3 双向握手。
@@ -40,12 +40,12 @@ func NewServer(options ServerOptions) (*Server, error) {
 		return nil, fmt.Errorf("HASP authenticator is nil")
 	}
 	inner, err := tlsupgrade.NewServer(tlsupgrade.ServerOptions{
-		Authenticator: options.Authenticator,
-		Spec:          options.Spec,
-		ProtocolTag:   ProtocolTag,
-		Protocol:      protocolName,
-		AuthTimeout:   options.AuthTimeout,
-		Logger:        options.Logger,
+		Authenticator:         options.Authenticator,
+		Spec:                  options.Spec,
+		ProtocolTag:           ProtocolTag,
+		Protocol:              protocolName,
+		HandshakeTotalTimeout: options.HandshakeTotalTimeout,
+		Logger:                options.Logger,
 	})
 	if err != nil {
 		return nil, err
@@ -60,10 +60,10 @@ func (s *Server) Handshake(ctx context.Context, conn net.Conn) (net.Conn, error)
 
 // ClientOptions 配置 HASPTLS 客户端。
 type ClientOptions struct {
-	BaseDialer  tunnel.ConnDialer
-	Spec        hashspec.Spec
-	Identity    identity.Identity
-	AuthTimeout time.Duration
+	BaseDialer            tunnel.ConnDialer
+	Spec                  hashspec.Spec
+	Identity              identity.Identity
+	HandshakeTotalTimeout time.Duration
 }
 
 // Client 在 HASP 认证之上执行 TLS 1.3 双向认证，满足 tunnel.ConnDialer。
@@ -74,12 +74,12 @@ type Client struct {
 // NewClient 创建 HASPTLS 客户端。
 func NewClient(options ClientOptions) (*Client, error) {
 	inner, err := tlsupgrade.NewClient(tlsupgrade.ClientOptions{
-		BaseDialer:  options.BaseDialer,
-		Spec:        options.Spec,
-		ProtocolTag: ProtocolTag,
-		Protocol:    protocolName,
-		Identity:    options.Identity,
-		AuthTimeout: options.AuthTimeout,
+		BaseDialer:            options.BaseDialer,
+		Spec:                  options.Spec,
+		ProtocolTag:           ProtocolTag,
+		Protocol:              protocolName,
+		Identity:              options.Identity,
+		HandshakeTotalTimeout: options.HandshakeTotalTimeout,
 	})
 	if err != nil {
 		return nil, err
