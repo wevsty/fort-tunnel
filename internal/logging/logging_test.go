@@ -55,7 +55,7 @@ func TestTextHandlerFormat(t *testing.T) {
 	record := slog.NewRecord(
 		time.Date(2026, 11, 27, 22, 12, 18, 0, time.Local),
 		slog.LevelWarn,
-		"asp authentication failure",
+		"authentication failure",
 		0,
 	)
 	record.AddAttrs(
@@ -68,7 +68,7 @@ func TestTextHandlerFormat(t *testing.T) {
 		t.Fatalf("Handle returned error: %v", err)
 	}
 
-	want := "2026-11-27 22:12:18 [WARN] asp authentication failure: event=auth_failure remote_ip=1.2.3.4 protocol=asp reason=bad_hmac\n"
+	want := "2026-11-27 22:12:18 [WARN] authentication failure: event=auth_failure remote_ip=1.2.3.4 protocol=asp reason=bad_hmac\n"
 	if output.String() != want {
 		t.Fatalf("unexpected log line:\n got: %q\nwant: %q", output.String(), want)
 	}
@@ -135,7 +135,7 @@ func TestTextHandlerFail2banPattern(t *testing.T) {
 	timestamp := time.Date(2026, 11, 28, 0, 0, 0, 0, time.Local)
 
 	records := []slog.Record{
-		slog.NewRecord(timestamp, slog.LevelWarn, "asp authentication failure", 0),
+		slog.NewRecord(timestamp, slog.LevelWarn, "authentication failure", 0),
 		slog.NewRecord(timestamp, slog.LevelWarn, "tls handshake failure", 0),
 	}
 	records[0].AddAttrs(
@@ -157,7 +157,7 @@ func TestTextHandlerFail2banPattern(t *testing.T) {
 	}
 
 	patterns := []*regexp.Regexp{
-		regexp.MustCompile(`^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} \[WARN\] asp authentication failure: .*remote_ip=\S+.*$`),
+		regexp.MustCompile(`^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} \[WARN\] authentication failure: .*remote_ip=\S+.*$`),
 		regexp.MustCompile(`^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} \[WARN\] tls handshake failure: .*remote_ip=\S+.*$`),
 	}
 	lines := strings.Split(strings.TrimSpace(output.String()), "\n")

@@ -308,7 +308,7 @@ func TestAuthenticatorLogsReplayAttack(t *testing.T) {
 	}
 
 	record := decodeLastLogRecord(t, output.String())
-	if record["msg"] != "asp authentication failure" {
+	if record["msg"] != "authentication failure" {
 		t.Fatalf("msg = %v", record["msg"])
 	}
 	if record["reason"] != "replay_attack" {
@@ -447,7 +447,7 @@ func TestAuthenticatorLogsStableFields(t *testing.T) {
 		<-done
 
 		record := decodeLastLogRecord(t, output.String())
-		if record["msg"] != "asp authentication failure" {
+		if record["msg"] != "authentication failure" {
 			t.Fatalf("msg = %v", record["msg"])
 		}
 		if record["event"] != "auth_failure" {
@@ -550,7 +550,7 @@ func TestAuthenticationFailureLogsAreNotRateLimited(t *testing.T) {
 
 	count := 0
 	for _, line := range strings.Split(strings.TrimSpace(output.String()), "\n") {
-		if strings.Contains(line, `"msg":"asp authentication failure"`) {
+		if strings.Contains(line, `"msg":"authentication failure"`) {
 			count++
 		}
 	}

@@ -166,8 +166,8 @@ cert_hash: "sha256:abcdef..."
 可解析的关键日志：
 
 ```text
-[WARN] asp authentication failure: event=auth_failure remote_ip=192.0.1.10 protocol=asp reason=bad_hmac
-[WARN] hasp authentication failure: event=auth_failure remote_ip=192.0.1.11 protocol=hasp reason=bad_hmac
+[WARN] authentication failure: event=auth_failure remote_ip=192.0.1.10 protocol=asp reason=bad_hmac
+[WARN] authentication failure: event=auth_failure remote_ip=192.0.1.11 protocol=hasp reason=bad_hmac
 [WARN] tls handshake failure: event=tls_handshake_failure remote_ip=2001:db8::1 protocol=asptls reason=handshake_failed
 [WARN] ip blocked: event=ip_blocked remote_ip=192.0.1.10 prefix=192.0.1.10/32 duration=5m0s reason=asp_authentication_failure
 ```
@@ -176,8 +176,7 @@ cert_hash: "sha256:abcdef..."
 
 ```ini
 [Definition]
-failregex = ^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} \[WARN\] asp authentication failure: .*remote_ip=<HOST>.*$
-            ^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} \[WARN\] hasp authentication failure: .*remote_ip=<HOST>.*$
+failregex = ^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} \[WARN\] authentication failure: .*remote_ip=<HOST>.*$
             ^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} \[WARN\] tls handshake failure: .*remote_ip=<HOST>.*$
 ignoreregex =
 ```

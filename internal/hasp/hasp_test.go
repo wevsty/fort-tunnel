@@ -220,7 +220,7 @@ func TestAuthenticatorRejectsInvalidInput(t *testing.T) {
 				t.Fatalf("error = %v, want ErrAuthentication", err)
 			}
 			record := decodeLastLogRecord(t, output.String())
-			if record["msg"] != "hasp authentication failure" || record["event"] != "auth_failure" ||
+			if record["msg"] != "hauthentication failure" || record["event"] != "auth_failure" ||
 				record["protocol"] != "hasp" || record["reason"] != tc.reason ||
 				record["remote_ip"] != "2001:db8::1" {
 				t.Fatalf("unexpected failure log: %#v", record)
@@ -661,7 +661,7 @@ func TestHASPProtocolFailurePathsNotRateLimited(t *testing.T) {
 	}
 	count := 0
 	for _, line := range strings.Split(strings.TrimSpace(output.String()), "\n") {
-		if strings.Contains(line, `"msg":"hasp authentication failure"`) {
+		if strings.Contains(line, `"msg":"hauthentication failure"`) {
 			count++
 		}
 	}

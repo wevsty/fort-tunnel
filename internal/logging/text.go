@@ -19,7 +19,7 @@ var messageEscaper = strings.NewReplacer("\r", `\r`, "\n", `\n`)
 
 // textHandler 输出人类可读的单行文本日志：
 //
-//	2026-11-27 22:12:18 [WARN] asp authentication failure: event=auth_failure remote_ip=1.2.3.4
+//	2026-11-27 22:12:18 [WARN] authentication failure: event=auth_failure remote_ip=1.2.3.4
 type textHandler struct {
 	writer io.Writer
 	level  slog.Leveler

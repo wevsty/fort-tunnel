@@ -193,7 +193,7 @@ func (a *Authenticator) HandshakeIdentity(ctx context.Context, conn net.Conn) (n
 
 // logFailure 输出 fail2ban 可解析的认证失败日志。
 func (a *Authenticator) logFailure(ctx context.Context, conn net.Conn, reason string) {
-	a.logger.WarnContext(ctx, "asp authentication failure",
+	a.logger.WarnContext(ctx, "authentication failure",
 		"event", "auth_failure",
 		"remote_ip", netutil.RemoteIP(conn.RemoteAddr()),
 		"protocol", a.protocol,
