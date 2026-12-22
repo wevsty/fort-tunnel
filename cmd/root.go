@@ -123,11 +123,7 @@ func runWith(ctx context.Context, listen listenFunc, serve serveFunc) error {
 	hasServer := false
 	for i := range cfg.Listens {
 		listener := &cfg.Listens[i]
-		tunnelLogger := logger.With(
-			"tunnel", listener.Name,
-			"mode", string(listener.Mode),
-			"listen", listener.Listen,
-		)
+		tunnelLogger := logger.With("service_name", listener.Name)
 		tunnelLogger.InfoContext(ctx, "configuration loaded",
 			"connect", listener.Connect,
 			"protocol", string(listener.Protocol),

@@ -116,6 +116,14 @@ log:
 	if !strings.Contains(logs, "client tunnel listens on a wildcard address") {
 		t.Fatalf("missing wildcard warning: %s", logs)
 	}
+	if !strings.Contains(logs, "service_name=legacy") || !strings.Contains(logs, "service_name=client") {
+		t.Fatalf("missing service_name field: %s", logs)
+	}
+	for _, unwanted := range []string{"tunnel=", "mode=", "listen="} {
+		if strings.Contains(logs, unwanted) {
+			t.Fatalf("unexpected log field %q: %s", unwanted, logs)
+		}
+	}
 }
 
 // TestRunWithSharedGuardAcrossServers 检查多个 server 监听共享同一个准入控制器。
