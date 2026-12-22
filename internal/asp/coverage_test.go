@@ -160,7 +160,7 @@ func TestNewAuthenticatorValidation(t *testing.T) {
 		Hash:                  spec,
 		Registry:              registry,
 		Protocol:              "asp",
-		AcceptTime:            time.Minute,
+		AllowedTimeOffset:     time.Minute,
 		HandshakeTotalTimeout: time.Second,
 	}
 
@@ -171,8 +171,8 @@ func TestNewAuthenticatorValidation(t *testing.T) {
 		{"invalid hash", func(o *AuthenticatorOptions) { o.Hash = HashSpec{} }},
 		{"nil registry", func(o *AuthenticatorOptions) { o.Registry = nil }},
 		{"invalid protocol", func(o *AuthenticatorOptions) { o.Protocol = "tls" }},
-		{"zero accept time", func(o *AuthenticatorOptions) { o.AcceptTime = 0 }},
-		{"overflowing accept time", func(o *AuthenticatorOptions) { o.AcceptTime = time.Duration(1) << 62 }},
+		{"zero allowed time offset", func(o *AuthenticatorOptions) { o.AllowedTimeOffset = 0 }},
+		{"overflowing allowed time offset", func(o *AuthenticatorOptions) { o.AllowedTimeOffset = time.Duration(1) << 62 }},
 		{"zero handshake total timeout", func(o *AuthenticatorOptions) { o.HandshakeTotalTimeout = 0 }},
 	}
 	for _, tc := range cases {

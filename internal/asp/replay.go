@@ -8,7 +8,7 @@ import (
 const (
 	// DefaultReplayCacheCapacity 是重放缓存默认容量上限。
 	DefaultReplayCacheCapacity = 65536
-	// replayTTLMultiplier 决定重放缓存 TTL 相对 ACCEPT_TIME 的倍数。
+	// replayTTLMultiplier 决定重放缓存 TTL 相对 ALLOWED_TIME_OFFSET 的倍数。
 	replayTTLMultiplier = 2
 
 	// ReplayCacheEntryBytes 是重放缓存满载时单条目的保守内存估算，

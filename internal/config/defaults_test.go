@@ -39,8 +39,8 @@ listens:
 				t.Fatalf("Validate returned error: %v", err)
 			}
 			listener := cfg.Listens[0]
-			if listener.AcceptTime != DefaultAcceptTime {
-				t.Fatalf("AcceptTime = %v, want %v", listener.AcceptTime, DefaultAcceptTime)
+			if listener.AllowedTimeOffset != DefaultAllowedTimeOffset {
+				t.Fatalf("AllowedTimeOffset = %v, want %v", listener.AllowedTimeOffset, DefaultAllowedTimeOffset)
 			}
 			if listener.ReplayCacheCapacity != asp.DefaultReplayCacheCapacity {
 				t.Fatalf("ReplayCacheCapacity = %d, want %d", listener.ReplayCacheCapacity, asp.DefaultReplayCacheCapacity)

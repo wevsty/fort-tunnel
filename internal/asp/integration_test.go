@@ -65,7 +65,7 @@ func TestASPEndToEnd(t *testing.T) {
 		Hash:                  spec,
 		Registry:              registry,
 		Protocol:              "asp",
-		AcceptTime:            60 * time.Second,
+		AllowedTimeOffset:     60 * time.Second,
 		HandshakeTotalTimeout: 2 * time.Second,
 		Logger:                logger,
 	})
@@ -156,7 +156,7 @@ func TestASPAuthBeforeBackendDial(t *testing.T) {
 		Hash:                  spec,
 		Registry:              registry,
 		Protocol:              "asp",
-		AcceptTime:            60 * time.Second,
+		AllowedTimeOffset:     60 * time.Second,
 		HandshakeTotalTimeout: 200 * time.Millisecond,
 		Logger:                logger,
 	})

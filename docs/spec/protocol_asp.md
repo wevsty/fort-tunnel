@@ -84,13 +84,13 @@ AUTH_HMAC = truncate_first_32_bytes(
    收到完整的 112 字节后按照 `AUTH_FRAME` 进行解析并进行如下验证：
    - 按 `USER_ID` 查表；查找失败按认证失败处理。
    - 使用该用户的 `MAIN_SECRET` 计算 `AUTH_HMAC` 并用常数时间比较函数进行比较。
-   - 检查 `UNIX_TIMESTAMP` 与服务端时间的误差是否在正负 `ACCEPT_TIME` 秒以内。
+   - 检查 `UNIX_TIMESTAMP` 与服务端时间的误差是否在正负 `ALLOWED_TIME_OFFSET` 秒以内。
    - 检查 `CLIENT_RANDOM_SALT` 是否已在重放缓存中。
    验证通过后进入转发流程，与后端建立连接，并把认证帧之后的数据转发给目标。
    认证成功时不发送任何响应帧。
    验证失败时直接关闭连接，不返回错误码或可区分的错误信息。
 
-`ACCEPT_TIME` 默认为 60 秒，可配置。
+`ALLOWED_TIME_OFFSET` 默认为 60 秒，可配置。
 `HANDSHAKE_TOTAL_TIMEOUT` 默认为 5 秒，可配置；服务端从连接建立开始计时，应在该时间内读满整个 `AUTH_FRAME`。
 
 # 协议实现注意事项
@@ -104,7 +104,7 @@ AUTH_HMAC = truncate_first_32_bytes(
 - 客户端每次连接都必须生成新的 `CLIENT_RANDOM_SALT` 禁止复用。
 - `CLIENT_RANDOM_SALT` 需要放入防重放缓存：
   - 仅在认证成功后写入。
-  - TTL 为 `2 * ACCEPT_TIME`。
+  - TTL 为 `2 * ALLOWED_TIME_OFFSET`。
   - 同一个 salt 再次出现视为重放，直接拒绝。
   - 缓存容量上限由服务端配置 `listen.replay_cache_capacity` 指定，默认 65536 条，必须大于 0。
   - 缓存容量满时自动淘汰时间最久的记录并写入新 salt，不得因缓存满拒绝正常认证。

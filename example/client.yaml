@@ -31,7 +31,7 @@ listen:
 
   # 客户端不参与时间戳窗口校验，该选项仅服务端使用；保留默认即可。
   # 取值 1..3600，超出上限会在配置校验阶段拒绝启动。
-  accept_time: 60
+  allowed_time_offset: 60
 
   # 从连接建立到写完认证帧/完成 TLS 握手的总超时；HASP/HASPTLS 时也作为全部认证步骤的总封顶。
   handshake_total_timeout: "5s"

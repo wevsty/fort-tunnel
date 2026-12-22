@@ -51,7 +51,7 @@ func TestServerAndClientValidation(t *testing.T) {
 		Hash:                  spec,
 		Registry:              registry,
 		Protocol:              "asptls",
-		AcceptTime:            60 * time.Second,
+		AllowedTimeOffset:     60 * time.Second,
 		HandshakeTotalTimeout: time.Second,
 		Logger:                discardLogger(),
 	})
@@ -147,7 +147,7 @@ func TestASPTLSEndToEnd(t *testing.T) {
 		Hash:                  spec,
 		Registry:              registry,
 		Protocol:              "asptls",
-		AcceptTime:            60 * time.Second,
+		AllowedTimeOffset:     60 * time.Second,
 		HandshakeTotalTimeout: 2 * time.Second,
 		Logger:                logger,
 	})

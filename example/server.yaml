@@ -33,7 +33,7 @@ listens:
     hash_algorithm: "auto"
 
     # 允许的客户端时间戳误差，单位秒；取值 1..3600，超出上限拒绝启动。
-    accept_time: 60
+    allowed_time_offset: 60
 
     # 重放缓存容量上限，必须大于 0；缓存满时按插入时间淘汰最旧记录。
     # 仅服务端 asp / asptls 生效，客户端与 hasp / hasptls 配置会被忽略。

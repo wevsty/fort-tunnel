@@ -63,10 +63,10 @@ const (
 )
 
 const (
-	DefaultAcceptTime = 60 * time.Second
-	// MaxAcceptTime 是 accept_time 允许的最大值。
+	DefaultAllowedTimeOffset = 60 * time.Second
+	// MaxAllowedTimeOffset 是 allowed_time_offset 允许的最大值。
 	// 上限用于防止畸形配置在换算成 time.Duration 时发生整数回绕。
-	MaxAcceptTime                = time.Hour
+	MaxAllowedTimeOffset         = time.Hour
 	DefaultHandshakeTotalTimeout = 5 * time.Second
 	DefaultHandshakeStepTimeout  = 3 * time.Second
 	DefaultDialTimeout           = 10 * time.Second
@@ -138,7 +138,7 @@ type ListenerConfig struct {
 	Connect               string
 	Protocol              Protocol
 	HashAlgorithm         HashAlgorithm
-	AcceptTime            time.Duration
+	AllowedTimeOffset     time.Duration
 	ReplayCacheCapacity   int
 	HandshakeTotalTimeout time.Duration
 	HandshakeStepTimeout  time.Duration
@@ -198,7 +198,7 @@ type rawListener struct {
 	Connect               string    `yaml:"connect"`
 	Protocol              string    `yaml:"protocol"`
 	HashAlgorithm         string    `yaml:"hash_algorithm"`
-	AcceptTime            *int      `yaml:"accept_time"`
+	AllowedTimeOffset     *int      `yaml:"allowed_time_offset"`
 	ReplayCacheCapacity   *int      `yaml:"replay_cache_capacity"`
 	HandshakeTotalTimeout *duration `yaml:"handshake_total_timeout"`
 	HandshakeStepTimeout  *duration `yaml:"handshake_step_timeout"`
@@ -426,7 +426,7 @@ func (raw rawListener) build(baseDir string, fallbackProxy ProxyConfig) (*Listen
 		Name:                  strings.TrimSpace(raw.Name),
 		Listen:                strings.TrimSpace(raw.Listen),
 		Connect:               strings.TrimSpace(raw.Connect),
-		AcceptTime:            DefaultAcceptTime,
+		AllowedTimeOffset:     DefaultAllowedTimeOffset,
 		ReplayCacheCapacity:   asp.DefaultReplayCacheCapacity,
 		HandshakeTotalTimeout: DefaultHandshakeTotalTimeout,
 		HandshakeStepTimeout:  DefaultHandshakeStepTimeout,
@@ -454,11 +454,11 @@ func (raw rawListener) build(baseDir string, fallbackProxy ProxyConfig) (*Listen
 	}
 	listener.HashAlgorithm = hashAlgorithm
 
-	if raw.AcceptTime != nil {
-		if err := validateAcceptTime(*raw.AcceptTime); err != nil {
+	if raw.AllowedTimeOffset != nil {
+		if err := validateAllowedTimeOffset(*raw.AllowedTimeOffset); err != nil {
 			return nil, err
 		}
-		listener.AcceptTime = time.Duration(*raw.AcceptTime) * time.Second
+		listener.AllowedTimeOffset = time.Duration(*raw.AllowedTimeOffset) * time.Second
 	}
 	if raw.ReplayCacheCapacity != nil {
 		listener.ReplayCacheCapacity = *raw.ReplayCacheCapacity
@@ -707,11 +707,11 @@ func validateListenerConfig(listener *ListenerConfig) error {
 	default:
 		return fmt.Errorf("invalid hash_algorithm %q", listener.HashAlgorithm)
 	}
-	if listener.AcceptTime <= 0 {
-		return fmt.Errorf("accept_time must be positive")
+	if listener.AllowedTimeOffset <= 0 {
+		return fmt.Errorf("allowed_time_offset must be positive")
 	}
-	if listener.AcceptTime > MaxAcceptTime {
-		return fmt.Errorf("accept_time must not exceed %d seconds", maxAcceptSeconds())
+	if listener.AllowedTimeOffset > MaxAllowedTimeOffset {
+		return fmt.Errorf("allowed_time_offset must not exceed %d seconds", maxAllowedOffsetSeconds())
 	}
 	if listener.HandshakeTotalTimeout <= 0 {
 		return fmt.Errorf("handshake_total_timeout must be positive")
@@ -785,21 +785,21 @@ func protocolUsesReplayCache(protocol Protocol) bool {
 	return protocol == ProtocolASP || protocol == ProtocolASPTLS
 }
 
-// validateAcceptTime 校验 accept_time 的秒数范围。
+// validateAllowedTimeOffset 校验 allowed_time_offset 的秒数范围。
 // 上限保证秒数换算成 time.Duration 时不会回绕。
-func validateAcceptTime(seconds int) error {
+func validateAllowedTimeOffset(seconds int) error {
 	if seconds <= 0 {
-		return fmt.Errorf("accept_time must be positive")
+		return fmt.Errorf("allowed_time_offset must be positive")
 	}
-	if seconds > maxAcceptSeconds() {
-		return fmt.Errorf("accept_time must not exceed %d seconds", maxAcceptSeconds())
+	if seconds > maxAllowedOffsetSeconds() {
+		return fmt.Errorf("allowed_time_offset must not exceed %d seconds", maxAllowedOffsetSeconds())
 	}
 	return nil
 }
 
-// maxAcceptSeconds 返回 accept_time 允许的最大秒数。
-func maxAcceptSeconds() int {
-	return int(MaxAcceptTime / time.Second)
+// maxAllowedOffsetSeconds 返回 allowed_time_offset 允许的最大秒数。
+func maxAllowedOffsetSeconds() int {
+	return int(MaxAllowedTimeOffset / time.Second)
 }
 
 func validateAddress(field, address string) error {

@@ -21,7 +21,7 @@ func haspBaseConfig(protocol config.Protocol) config.ListenerConfig {
 		Mode:                  config.ModeServer,
 		Protocol:              protocol,
 		HashAlgorithm:         config.HashSHA3_256,
-		AcceptTime:            time.Minute,
+		AllowedTimeOffset:     time.Minute,
 		HandshakeTotalTimeout: time.Second,
 		HandshakeStepTimeout:  time.Second,
 		DialTimeout:           time.Second,

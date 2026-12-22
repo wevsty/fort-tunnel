@@ -38,8 +38,8 @@ func TestLoadDefaults(t *testing.T) {
 	if cfg.Listens[0].HashAlgorithm != HashBLAKE2b256 {
 		t.Fatalf("unexpected hash algorithm: %q", cfg.Listens[0].HashAlgorithm)
 	}
-	if cfg.Listens[0].AcceptTime != 60*time.Second {
-		t.Fatalf("unexpected accept_time: %v", cfg.Listens[0].AcceptTime)
+	if cfg.Listens[0].AllowedTimeOffset != 60*time.Second {
+		t.Fatalf("unexpected allowed_time_offset: %v", cfg.Listens[0].AllowedTimeOffset)
 	}
 	if cfg.Listens[0].ReplayCacheCapacity != asp.DefaultReplayCacheCapacity {
 		t.Fatalf("unexpected replay_cache_capacity: %d", cfg.Listens[0].ReplayCacheCapacity)
@@ -61,22 +61,22 @@ func TestLoadDefaults(t *testing.T) {
 	}
 }
 
-// TestAcceptTimeUpperBound 检查上限内接受、超出上限拒绝，且不因换算发生回绕。
-func TestAcceptTimeUpperBound(t *testing.T) {
-	cfg, err := Load(writeConfig(t, minimalServerConfig+"  accept_time: 3600\n"))
+// TestAllowedTimeOffsetUpperBound 检查上限内接受、超出上限拒绝，且不因换算发生回绕。
+func TestAllowedTimeOffsetUpperBound(t *testing.T) {
+	cfg, err := Load(writeConfig(t, minimalServerConfig+"  allowed_time_offset: 3600\n"))
 	if err != nil {
 		t.Fatalf("Load returned error: %v", err)
 	}
-	if cfg.Listens[0].AcceptTime != MaxAcceptTime {
-		t.Fatalf("unexpected accept_time: %v", cfg.Listens[0].AcceptTime)
+	if cfg.Listens[0].AllowedTimeOffset != MaxAllowedTimeOffset {
+		t.Fatalf("unexpected allowed_time_offset: %v", cfg.Listens[0].AllowedTimeOffset)
 	}
 	if err := cfg.Validate(); err != nil {
 		t.Fatalf("Validate returned error: %v", err)
 	}
 
 	for _, value := range []string{"3601", "86400", "18446744074"} {
-		if _, err := Load(writeConfig(t, minimalServerConfig+"  accept_time: "+value+"\n")); err == nil {
-			t.Fatalf("expected Load error for accept_time %s", value)
+		if _, err := Load(writeConfig(t, minimalServerConfig+"  allowed_time_offset: "+value+"\n")); err == nil {
+			t.Fatalf("expected Load error for allowed_time_offset %s", value)
 		}
 	}
 }
@@ -107,7 +107,7 @@ listen:
   connect: "[::1]:22"
   protocol: "asptls"
   hash_algorithm: "sha512"
-  accept_time: 30
+  allowed_time_offset: 30
   replay_cache_capacity: 128
   handshake_total_timeout: "3s"
   dial_timeout: "4s"
@@ -128,8 +128,8 @@ log:
 	if cfg.Listens[0].HashAlgorithm != HashSHA512 {
 		t.Fatalf("unexpected hash algorithm: %q", cfg.Listens[0].HashAlgorithm)
 	}
-	if cfg.Listens[0].AcceptTime != 30*time.Second {
-		t.Fatalf("unexpected accept_time: %v", cfg.Listens[0].AcceptTime)
+	if cfg.Listens[0].AllowedTimeOffset != 30*time.Second {
+		t.Fatalf("unexpected allowed_time_offset: %v", cfg.Listens[0].AllowedTimeOffset)
 	}
 	if cfg.Listens[0].ReplayCacheCapacity != 128 {
 		t.Fatalf("unexpected replay_cache_capacity: %d", cfg.Listens[0].ReplayCacheCapacity)
@@ -168,18 +168,18 @@ func TestInvalidValuesRejected(t *testing.T) {
 			content: strings.ReplaceAll(minimalServerConfig, `"127.0.0.1:2200"`, `"127.0.0.1"`),
 		},
 		{
-			name:    "zero accept_time",
-			content: minimalServerConfig + "  accept_time: 0\n",
+			name:    "zero allowed_time_offset",
+			content: minimalServerConfig + "  allowed_time_offset: 0\n",
 			loadErr: true,
 		},
 		{
-			name:    "too large accept_time",
-			content: minimalServerConfig + "  accept_time: 3601\n",
+			name:    "too large allowed_time_offset",
+			content: minimalServerConfig + "  allowed_time_offset: 3601\n",
 			loadErr: true,
 		},
 		{
-			name:    "wrapped accept_time",
-			content: minimalServerConfig + "  accept_time: 18446744074\n",
+			name:    "wrapped allowed_time_offset",
+			content: minimalServerConfig + "  allowed_time_offset: 18446744074\n",
 			loadErr: true,
 		},
 		{

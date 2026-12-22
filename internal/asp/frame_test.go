@@ -174,7 +174,7 @@ func TestHashSpecRejectsUnsupportedAlgorithm(t *testing.T) {
 	}
 }
 
-// TestTimestampWithin 检查 ACCEPT_TIME 窗口边界。
+// TestTimestampWithin 检查 ALLOWED_TIME_OFFSET 窗口边界。
 func TestTimestampWithin(t *testing.T) {
 	now := time.Unix(1700000000, 0)
 	accept := 60 * time.Second

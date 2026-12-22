@@ -185,7 +185,7 @@ func TestBuildConnectors(t *testing.T) {
 		Mode:                  config.ModeServer,
 		Protocol:              config.ProtocolASP,
 		HashAlgorithm:         config.HashSHA3_256,
-		AcceptTime:            60 * time.Second,
+		AllowedTimeOffset:     60 * time.Second,
 		HandshakeTotalTimeout: 5 * time.Second,
 		DialTimeout:           2 * time.Second,
 		Users:                 users,

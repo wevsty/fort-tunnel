@@ -75,7 +75,7 @@ func newTestAuthenticator(t *testing.T, spec HashSpec, registry *Registry, now t
 		Hash:                  spec,
 		Registry:              registry,
 		Protocol:              "asp",
-		AcceptTime:            60 * time.Second,
+		AllowedTimeOffset:     60 * time.Second,
 		HandshakeTotalTimeout: timeout,
 		Logger:                aspDiscardLogger(),
 		Now: func() time.Time {
@@ -249,7 +249,7 @@ func TestAuthenticatorHonorsReplayCacheCapacity(t *testing.T) {
 		Hash:                  spec,
 		Registry:              registry,
 		Protocol:              "asp",
-		AcceptTime:            60 * time.Second,
+		AllowedTimeOffset:     60 * time.Second,
 		Capacity:              1,
 		HandshakeTotalTimeout: time.Second,
 		Logger:                aspDiscardLogger(),
@@ -288,7 +288,7 @@ func TestAuthenticatorLogsReplayAttack(t *testing.T) {
 		Hash:                  spec,
 		Registry:              registry,
 		Protocol:              "asp",
-		AcceptTime:            60 * time.Second,
+		AllowedTimeOffset:     60 * time.Second,
 		HandshakeTotalTimeout: time.Second,
 		Logger:                logger,
 		Now: func() time.Time {
@@ -415,7 +415,7 @@ func TestAuthenticatorLogsStableFields(t *testing.T) {
 			Hash:                  spec,
 			Registry:              registry,
 			Protocol:              "asp",
-			AcceptTime:            60 * time.Second,
+			AllowedTimeOffset:     60 * time.Second,
 			HandshakeTotalTimeout: time.Second,
 			Logger:                logger,
 			Now: func() time.Time {
@@ -471,7 +471,7 @@ func TestAuthenticatorLogsStableFields(t *testing.T) {
 			Hash:                  spec,
 			Registry:              registry,
 			Protocol:              "asp",
-			AcceptTime:            60 * time.Second,
+			AllowedTimeOffset:     60 * time.Second,
 			HandshakeTotalTimeout: time.Second,
 			Logger:                logger,
 			Now: func() time.Time {
@@ -528,7 +528,7 @@ func TestAuthenticationFailureLogsAreNotRateLimited(t *testing.T) {
 		Hash:                  spec,
 		Registry:              registry,
 		Protocol:              "asp",
-		AcceptTime:            60 * time.Second,
+		AllowedTimeOffset:     60 * time.Second,
 		HandshakeTotalTimeout: time.Second,
 		Logger:                logger,
 		Now: func() time.Time {

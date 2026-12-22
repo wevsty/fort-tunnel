@@ -34,7 +34,7 @@ type AuthenticatorOptions struct {
 	Hash                  hashspec.Spec
 	Registry              *identity.Registry
 	Protocol              string
-	AcceptTime            time.Duration
+	AllowedTimeOffset     time.Duration
 	Capacity              int
 	HandshakeTotalTimeout time.Duration
 	Logger                *slog.Logger
@@ -46,7 +46,7 @@ type Authenticator struct {
 	hash                  hashspec.Spec
 	registry              *identity.Registry
 	protocol              string
-	acceptTime            time.Duration
+	allowedTimeOffset     time.Duration
 	HandshakeTotalTimeout time.Duration
 	logger                *slog.Logger
 	now                   func() time.Time
@@ -68,8 +68,8 @@ func NewAuthenticator(options AuthenticatorOptions) (*Authenticator, error) {
 	default:
 		return nil, fmt.Errorf("invalid protocol %q", options.Protocol)
 	}
-	if options.AcceptTime <= 0 {
-		return nil, fmt.Errorf("accept time must be positive")
+	if options.AllowedTimeOffset <= 0 {
+		return nil, fmt.Errorf("allowed time offset must be positive")
 	}
 	if options.HandshakeTotalTimeout <= 0 {
 		return nil, fmt.Errorf("handshake total timeout must be positive")
@@ -88,12 +88,12 @@ func NewAuthenticator(options AuthenticatorOptions) (*Authenticator, error) {
 	}
 
 	replayCache, err := ttlcache.New[[SaltSize]byte, struct{}](ttlcache.Options{
-		TTL:      replayTTLMultiplier * options.AcceptTime,
+		TTL:      replayTTLMultiplier * options.AllowedTimeOffset,
 		Capacity: capacity,
 		Now:      options.Now,
 	})
 	if err != nil {
-		// AcceptTime 已校验为正数，TTL 不会非法；保留该分支防止上游校验被移除。
+		// AllowedTimeOffset 已校验为正数，TTL 不会非法；保留该分支防止上游校验被移除。
 		return nil, fmt.Errorf("create replay cache: %w", err)
 	}
 
@@ -101,7 +101,7 @@ func NewAuthenticator(options AuthenticatorOptions) (*Authenticator, error) {
 		hash:                  options.Hash,
 		registry:              options.Registry,
 		protocol:              options.Protocol,
-		acceptTime:            options.AcceptTime,
+		allowedTimeOffset:     options.AllowedTimeOffset,
 		HandshakeTotalTimeout: options.HandshakeTotalTimeout,
 		logger:                options.Logger,
 		now:                   options.Now,
@@ -169,7 +169,7 @@ func (a *Authenticator) HandshakeIdentity(ctx context.Context, conn net.Conn) (n
 	}
 
 	now := a.now()
-	if !timestampWithin(frame.timestamp, now, a.acceptTime) {
+	if !timestampWithin(frame.timestamp, now, a.allowedTimeOffset) {
 		a.logFailure(ctx, conn, reasonTimestamp)
 		return nil, identity.Identity{}, fmt.Errorf("%w: %s", ErrAuthentication, reasonTimestamp)
 	}
@@ -201,20 +201,20 @@ func (a *Authenticator) logFailure(ctx context.Context, conn net.Conn, reason st
 	)
 }
 
-// timestampWithin 检查时间戳是否落在 ACCEPT_TIME 窗口内。
-func timestampWithin(timestamp uint64, now time.Time, acceptTime time.Duration) bool {
+// timestampWithin 检查时间戳是否落在 ALLOWED_TIME_OFFSET 窗口内。
+func timestampWithin(timestamp uint64, now time.Time, allowedTimeOffset time.Duration) bool {
 	// 非正数窗口视为无效，同时保证后续转换到 uint64 安全。
-	if acceptTime <= 0 {
+	if allowedTimeOffset <= 0 {
 		return false
 	}
 	nowUnix := now.Unix()
 	if nowUnix < 0 {
 		return false
 	}
-	acceptSeconds := uint64(acceptTime / time.Second)
+	offsetSeconds := uint64(allowedTimeOffset / time.Second)
 	nowValue := uint64(nowUnix)
 	if timestamp >= nowValue {
-		return timestamp-nowValue <= acceptSeconds
+		return timestamp-nowValue <= offsetSeconds
 	}
-	return nowValue-timestamp <= acceptSeconds
+	return nowValue-timestamp <= offsetSeconds
 }

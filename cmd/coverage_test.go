@@ -429,7 +429,7 @@ func TestBuildConnectorsErrorBranches(t *testing.T) {
 		Mode:                  config.ModeServer,
 		Protocol:              config.ProtocolASP,
 		HashAlgorithm:         config.HashSHA3_256,
-		AcceptTime:            time.Minute,
+		AllowedTimeOffset:     time.Minute,
 		HandshakeTotalTimeout: time.Second,
 		DialTimeout:           time.Second,
 		Users:                 validUser,
@@ -442,7 +442,7 @@ func TestBuildConnectorsErrorBranches(t *testing.T) {
 	}{
 		{"asp invalid hash", func(c *config.ListenerConfig) { c.HashAlgorithm = "md5" }, config.ModeServer},
 		{"asp invalid registry", func(c *config.ListenerConfig) { c.Users = invalidUser }, config.ModeServer},
-		{"asp invalid accept time", func(c *config.ListenerConfig) { c.AcceptTime = 0 }, config.ModeServer},
+		{"asp invalid allowed time offset", func(c *config.ListenerConfig) { c.AllowedTimeOffset = 0 }, config.ModeServer},
 		{"asp client no users", func(c *config.ListenerConfig) { c.Users = nil }, config.ModeClient},
 		{"asp client invalid identity", func(c *config.ListenerConfig) { c.Users = invalidUser }, config.ModeClient},
 		{"asp client invalid dialer", func(c *config.ListenerConfig) { c.HandshakeTotalTimeout = 0 }, config.ModeClient},
@@ -454,9 +454,9 @@ func TestBuildConnectorsErrorBranches(t *testing.T) {
 			c.Protocol = config.ProtocolASPTLS
 			c.Users = invalidUser
 		}, config.ModeServer},
-		{"asptls invalid accept time", func(c *config.ListenerConfig) {
+		{"asptls invalid allowed time offset", func(c *config.ListenerConfig) {
 			c.Protocol = config.ProtocolASPTLS
-			c.AcceptTime = 0
+			c.AllowedTimeOffset = 0
 		}, config.ModeServer},
 		{"asptls client no users", func(c *config.ListenerConfig) {
 			c.Protocol = config.ProtocolASPTLS
@@ -529,7 +529,7 @@ func TestBuildConnectorsConstructorErrors(t *testing.T) {
 		Mode:                  config.ModeServer,
 		Protocol:              config.ProtocolASPTLS,
 		HashAlgorithm:         config.HashSHA3_256,
-		AcceptTime:            time.Minute,
+		AllowedTimeOffset:     time.Minute,
 		HandshakeTotalTimeout: time.Second,
 		DialTimeout:           time.Second,
 		Users:                 []auth.User{{Name: "alice", Secret: strings.Repeat("a", 32)}},
