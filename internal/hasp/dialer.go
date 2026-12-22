@@ -12,11 +12,12 @@ import (
 	"fort-tunnel/internal/hashspec"
 	"fort-tunnel/internal/identity"
 	"fort-tunnel/internal/netutil"
+	"fort-tunnel/internal/tunnel"
 )
 
 // DialerOptions 配置客户端 HASP 拨号器。
 type DialerOptions struct {
-	BaseDialer            *net.Dialer
+	BaseDialer            tunnel.ConnDialer
 	Hash                  hashspec.Spec
 	Identity              identity.Identity
 	HandshakeTotalTimeout time.Duration
@@ -26,7 +27,7 @@ type DialerOptions struct {
 
 // Dialer 实现客户端 HASP 认证拨号，并满足 tunnel.ConnDialer。
 type Dialer struct {
-	baseDialer            *net.Dialer
+	baseDialer            tunnel.ConnDialer
 	hash                  hashspec.Spec
 	identity              identity.Identity
 	HandshakeTotalTimeout time.Duration

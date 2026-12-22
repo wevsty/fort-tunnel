@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"net/netip"
 	"os"
 	"os/signal"
 	"runtime"
@@ -25,6 +26,7 @@ import (
 	"fort-tunnel/internal/logging"
 	"fort-tunnel/internal/tlsproxy"
 	"fort-tunnel/internal/tunnel"
+	"fort-tunnel/internal/upstreamproxy"
 	"fort-tunnel/internal/version"
 )
 
@@ -46,7 +48,7 @@ var rootCmd = &cobra.Command{
 	Long: `This program is used to create a secure network channel,
 providing encryption or additional authentication.
 
-The role is determined by listen.mode in the configuration file.
+The role of each listener is determined by its mode field in the configuration file.
 
 Example:
 
@@ -84,6 +86,19 @@ func run(ctx context.Context) error {
 	return runWith(ctx, tunnel.Listen, tunnel.Serve)
 }
 
+// preparedListener 保存单个监听条目预构建完成的连接器与日志器。
+type preparedListener struct {
+	dialer     tunnel.ConnDialer
+	handshaker tunnel.ConnHandshaker
+	logger     *slog.Logger
+}
+
+// serveResult 是单个监听条目结束时的索引与错误。
+type serveResult struct {
+	index int
+	err   error
+}
+
 func runWith(ctx context.Context, listen listenFunc, serve serveFunc) error {
 	if configPath == "" {
 		return fmt.Errorf("--config is required")
@@ -100,104 +115,219 @@ func runWith(ctx context.Context, listen listenFunc, serve serveFunc) error {
 	if err := cfg.Validate(); err != nil {
 		return err
 	}
-	mode := cfg.Mode
-
-	logger.InfoContext(ctx, "configuration loaded",
-		"mode", string(mode),
-		"listen", cfg.Tunnel.Listen,
-		"connect", cfg.Tunnel.Connect,
-		"protocol", string(cfg.Tunnel.Protocol),
-		"hash_algorithm", string(cfg.Tunnel.HashAlgorithm),
-		"users", len(cfg.Tunnel.Users),
-	)
-	if cfg.Tunnel.Protocol == config.ProtocolTCP {
-		logger.WarnContext(ctx, "tcp protocol provides no authentication or encryption")
-	}
-	if protocolUsesUsers(cfg.Tunnel.Protocol) {
-		warnWeakSecrets(ctx, cfg.Tunnel.Users, logger)
-	}
-	if mode == config.ModeServer && (cfg.Tunnel.Protocol == config.ProtocolASP || cfg.Tunnel.Protocol == config.ProtocolASPTLS) {
-		warnReplayCacheCapacity(ctx, cfg.Tunnel.ReplayCacheCapacity, logger)
+	if cfg.CombinedListen {
+		logger.WarnContext(ctx, "both listen and listens are configured; merging them into one listener list")
 	}
 
-	dialer, handshaker, err := buildConnectors(cfg, mode, logger)
-	if err != nil {
-		return err
+	prepared := make([]preparedListener, 0, len(cfg.Listens))
+	hasServer := false
+	for i := range cfg.Listens {
+		listener := &cfg.Listens[i]
+		tunnelLogger := logger.With(
+			"tunnel", listener.Name,
+			"mode", string(listener.Mode),
+			"listen", listener.Listen,
+		)
+		tunnelLogger.InfoContext(ctx, "configuration loaded",
+			"connect", listener.Connect,
+			"protocol", string(listener.Protocol),
+			"hash_algorithm", string(listener.HashAlgorithm),
+			"users", len(listener.Users),
+		)
+		if listener.Protocol == config.ProtocolTCP {
+			tunnelLogger.WarnContext(ctx, "tcp protocol provides no authentication or encryption")
+		}
+		if protocolUsesUsers(listener.Protocol) {
+			warnWeakSecrets(ctx, listener.Users, tunnelLogger)
+		}
+		if listener.Mode == config.ModeServer {
+			hasServer = true
+			if listener.Protocol == config.ProtocolASP || listener.Protocol == config.ProtocolASPTLS {
+				warnReplayCacheCapacity(ctx, listener.ReplayCacheCapacity, tunnelLogger)
+			}
+		}
+		if listener.Mode == config.ModeClient && isWildcardListenAddress(listener.Listen) {
+			tunnelLogger.WarnContext(ctx, "client tunnel listens on a wildcard address")
+		}
+
+		dialer, handshaker, err := buildConnectors(listener, tunnelLogger)
+		if err != nil {
+			return fmt.Errorf("tunnel %q: %w", listener.Name, err)
+		}
+		prepared = append(prepared, preparedListener{
+			dialer:     dialer,
+			handshaker: handshaker,
+			logger:     tunnelLogger,
+		})
 	}
 
 	// 全部密钥派生完成后丢弃原始 PSK 引用，并主动回收一次。
 	// GC 只释放内存，不会清零底层字节，属于 best-effort 加固。
-	auth.DropSecrets(cfg.Tunnel.Users)
-	cfg.Tunnel.Users = nil
+	for i := range cfg.Listens {
+		auth.DropSecrets(cfg.Listens[i].Users)
+		cfg.Listens[i].Users = nil
+	}
 	runtime.GC()
 
 	var guard tunnel.AdmissionController
-	if mode == config.ModeServer {
+	if hasServer {
 		guard, err = buildGuard(ctx, cfg, logger)
 		if err != nil {
 			return err
 		}
 	}
 
-	listener, err := listen(ctx, cfg.Tunnel.Listen)
-	if err != nil {
-		return err
+	opened := make([]tunnel.ConnListener, 0, len(prepared))
+	for i := range prepared {
+		listener, err := listen(ctx, cfg.Listens[i].Listen)
+		if err != nil {
+			for _, openedListener := range opened {
+				_ = openedListener.Close()
+			}
+			return fmt.Errorf("listen tunnel %q: %w", cfg.Listens[i].Name, err)
+		}
+		opened = append(opened, listener)
 	}
 
-	logger.InfoContext(ctx, "tunnel started",
-		"mode", string(mode),
-		"listen", listener.Addr().String(),
-		"connect", cfg.Tunnel.Connect,
-		"protocol", string(cfg.Tunnel.Protocol),
-	)
-
-	if err := serve(ctx, tunnel.ServeOptions{
-		Listener:               listener,
-		Dialer:                 dialer,
-		Target:                 cfg.Tunnel.Connect,
-		IdleTimeout:            cfg.Tunnel.IdleTimeout,
-		Handshaker:             handshaker,
-		Guard:                  guard,
-		HandshakeFailureReason: handshakeFailureReason(cfg.Tunnel.Protocol),
-		Logger:                 logger,
-	}); err != nil {
-		return fmt.Errorf("serve %s: %w", mode, err)
+	for i := range prepared {
+		prepared[i].logger.InfoContext(ctx, "tunnel started",
+			"addr", opened[i].Addr().String(),
+			"connect", cfg.Listens[i].Connect,
+			"protocol", string(cfg.Listens[i].Protocol),
+		)
 	}
 
-	logger.InfoContext(ctx, "tunnel stopped", "mode", string(mode))
+	serveCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	results := make(chan serveResult, len(prepared))
+	for i := range prepared {
+		i := i
+		listenerCfg := &cfg.Listens[i]
+		listenerGuard := tunnel.AdmissionController(nil)
+		if listenerCfg.Mode == config.ModeServer {
+			listenerGuard = guard
+		}
+		go func() {
+			err := serve(serveCtx, tunnel.ServeOptions{
+				Listener:               opened[i],
+				Dialer:                 prepared[i].dialer,
+				Target:                 listenerCfg.Connect,
+				IdleTimeout:            listenerCfg.IdleTimeout,
+				Handshaker:             prepared[i].handshaker,
+				Guard:                  listenerGuard,
+				HandshakeFailureReason: handshakeFailureReason(listenerCfg.Protocol),
+				Logger:                 prepared[i].logger,
+			})
+			results <- serveResult{index: i, err: err}
+		}()
+	}
+
+	var firstErr error
+	firstDone := false
+	for range prepared {
+		result := <-results
+		if !firstDone {
+			firstDone = true
+			cancel()
+		}
+		if result.err != nil && firstErr == nil {
+			listenerCfg := &cfg.Listens[result.index]
+			firstErr = fmt.Errorf("serve %s tunnel %q: %w", listenerCfg.Mode, listenerCfg.Name, result.err)
+		}
+	}
+	if firstErr != nil {
+		return firstErr
+	}
+
+	for i := range prepared {
+		prepared[i].logger.InfoContext(ctx, "tunnel stopped")
+	}
 	return nil
 }
 
+// isWildcardListenAddress 报告监听地址是否绑定所有本地接口。
+func isWildcardListenAddress(address string) bool {
+	host, _, err := net.SplitHostPort(address)
+	if err != nil {
+		return false
+	}
+	if host == "" {
+		return true
+	}
+	addr, err := netip.ParseAddr(host)
+	if err != nil {
+		return false
+	}
+	return addr.Unmap().IsUnspecified()
+}
+
+// buildClientBaseDialer 构建客户端基础拨号器，启用代理时通过前置代理连接上游。
+func buildClientBaseDialer(listener *config.ListenerConfig, logger *slog.Logger) (tunnel.ConnDialer, error) {
+	baseDialer := tunnel.TCPDialer{Timeout: listener.DialTimeout}
+	if listener.Proxy.Protocol == "" {
+		return baseDialer, nil
+	}
+	dialer, err := upstreamproxy.NewDialer(upstreamproxy.Options{
+		Protocol:           string(listener.Proxy.Protocol),
+		Address:            listener.Proxy.Address,
+		Username:           listener.Proxy.Username,
+		Password:           listener.Proxy.Password,
+		CAFile:             listener.Proxy.TLS.CAFile,
+		InsecureSkipVerify: listener.Proxy.TLS.InsecureSkipVerify,
+		BaseDialer:         baseDialer,
+		Timeout:            listener.DialTimeout,
+		Logger:             logger,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return dialer, nil
+}
+
 // buildConnectors 按协议组装客户端拨号器和服务端握手器。
-func buildConnectors(cfg *config.Config, mode config.Mode, logger *slog.Logger) (tunnel.ConnDialer, tunnel.ConnHandshaker, error) {
-	switch cfg.Tunnel.Protocol {
+func buildConnectors(listener *config.ListenerConfig, logger *slog.Logger) (tunnel.ConnDialer, tunnel.ConnHandshaker, error) {
+	mode := listener.Mode
+	var (
+		baseDialer tunnel.ConnDialer
+		err        error
+	)
+	if mode == config.ModeClient {
+		baseDialer, err = buildClientBaseDialer(listener, logger)
+		if err != nil {
+			return nil, nil, err
+		}
+	}
+	switch listener.Protocol {
 	case config.ProtocolTCP:
-		return tunnel.TCPDialer{Timeout: cfg.Tunnel.DialTimeout}, nil, nil
+		if mode == config.ModeClient {
+			return baseDialer, nil, nil
+		}
+		return tunnel.TCPDialer{Timeout: listener.DialTimeout}, nil, nil
 
 	case config.ProtocolASP:
-		spec, err := hashspec.New(string(cfg.Tunnel.HashAlgorithm))
+		spec, err := hashspec.New(string(listener.HashAlgorithm))
 		if err != nil {
 			return nil, nil, err
 		}
 		if mode == config.ModeServer {
-			authenticator, err := buildASPAuthenticator(cfg, spec, "asp", logger)
+			authenticator, err := buildASPAuthenticator(listener, spec, "asp", logger)
 			if err != nil {
 				return nil, nil, err
 			}
-			return tunnel.TCPDialer{Timeout: cfg.Tunnel.DialTimeout}, authenticator, nil
+			return tunnel.TCPDialer{Timeout: listener.DialTimeout}, authenticator, nil
 		}
-		if len(cfg.Tunnel.Users) != 1 {
+		if len(listener.Users) != 1 {
 			return nil, nil, fmt.Errorf("client asp requires exactly one user")
 		}
-		user, err := identity.New(spec, cfg.Tunnel.Users[0])
+		user, err := identity.New(spec, listener.Users[0])
 		if err != nil {
 			return nil, nil, err
 		}
 		dialer, err := asp.NewDialer(asp.DialerOptions{
-			BaseDialer:            &net.Dialer{Timeout: cfg.Tunnel.DialTimeout},
+			BaseDialer:            baseDialer,
 			Hash:                  spec,
 			Identity:              user,
-			HandshakeTotalTimeout: cfg.Tunnel.HandshakeTotalTimeout,
+			HandshakeTotalTimeout: listener.HandshakeTotalTimeout,
 		})
 		if err != nil {
 			return nil, nil, err
@@ -205,38 +335,38 @@ func buildConnectors(cfg *config.Config, mode config.Mode, logger *slog.Logger) 
 		return dialer, nil, nil
 
 	case config.ProtocolASPTLS:
-		spec, err := hashspec.New(string(cfg.Tunnel.HashAlgorithm))
+		spec, err := hashspec.New(string(listener.HashAlgorithm))
 		if err != nil {
 			return nil, nil, err
 		}
 		if mode == config.ModeServer {
-			authenticator, err := buildASPAuthenticator(cfg, spec, "asptls", logger)
+			authenticator, err := buildASPAuthenticator(listener, spec, "asptls", logger)
 			if err != nil {
 				return nil, nil, err
 			}
 			server, err := newASPTLSServer(asptls.ServerOptions{
 				Authenticator:         authenticator,
 				Spec:                  spec,
-				HandshakeTotalTimeout: cfg.Tunnel.HandshakeTotalTimeout,
+				HandshakeTotalTimeout: listener.HandshakeTotalTimeout,
 				Logger:                logger,
 			})
 			if err != nil {
 				return nil, nil, err
 			}
-			return tunnel.TCPDialer{Timeout: cfg.Tunnel.DialTimeout}, server, nil
+			return tunnel.TCPDialer{Timeout: listener.DialTimeout}, server, nil
 		}
-		if len(cfg.Tunnel.Users) != 1 {
+		if len(listener.Users) != 1 {
 			return nil, nil, fmt.Errorf("client asptls requires exactly one user")
 		}
-		user, err := identity.New(spec, cfg.Tunnel.Users[0])
+		user, err := identity.New(spec, listener.Users[0])
 		if err != nil {
 			return nil, nil, err
 		}
 		aspDialer, err := asp.NewDialer(asp.DialerOptions{
-			BaseDialer:            &net.Dialer{Timeout: cfg.Tunnel.DialTimeout},
+			BaseDialer:            baseDialer,
 			Hash:                  spec,
 			Identity:              user,
-			HandshakeTotalTimeout: cfg.Tunnel.HandshakeTotalTimeout,
+			HandshakeTotalTimeout: listener.HandshakeTotalTimeout,
 		})
 		if err != nil {
 			return nil, nil, err
@@ -245,7 +375,7 @@ func buildConnectors(cfg *config.Config, mode config.Mode, logger *slog.Logger) 
 			BaseDialer:            aspDialer,
 			Spec:                  spec,
 			Identity:              user,
-			HandshakeTotalTimeout: cfg.Tunnel.HandshakeTotalTimeout,
+			HandshakeTotalTimeout: listener.HandshakeTotalTimeout,
 		})
 		if err != nil {
 			return nil, nil, err
@@ -253,30 +383,30 @@ func buildConnectors(cfg *config.Config, mode config.Mode, logger *slog.Logger) 
 		return client, nil, nil
 
 	case config.ProtocolHASP:
-		spec, err := hashspec.New(string(cfg.Tunnel.HashAlgorithm))
+		spec, err := hashspec.New(string(listener.HashAlgorithm))
 		if err != nil {
 			return nil, nil, err
 		}
 		if mode == config.ModeServer {
-			authenticator, err := buildHASPAuthenticator(cfg, spec, "hasp", logger)
+			authenticator, err := buildHASPAuthenticator(listener, spec, "hasp", logger)
 			if err != nil {
 				return nil, nil, err
 			}
-			return tunnel.TCPDialer{Timeout: cfg.Tunnel.DialTimeout}, authenticator, nil
+			return tunnel.TCPDialer{Timeout: listener.DialTimeout}, authenticator, nil
 		}
-		if len(cfg.Tunnel.Users) != 1 {
+		if len(listener.Users) != 1 {
 			return nil, nil, fmt.Errorf("client hasp requires exactly one user")
 		}
-		user, err := identity.New(spec, cfg.Tunnel.Users[0])
+		user, err := identity.New(spec, listener.Users[0])
 		if err != nil {
 			return nil, nil, err
 		}
 		dialer, err := hasp.NewDialer(hasp.DialerOptions{
-			BaseDialer:            &net.Dialer{Timeout: cfg.Tunnel.DialTimeout},
+			BaseDialer:            baseDialer,
 			Hash:                  spec,
 			Identity:              user,
-			HandshakeTotalTimeout: cfg.Tunnel.HandshakeTotalTimeout,
-			StepTimeout:           cfg.Tunnel.HandshakeStepTimeout,
+			HandshakeTotalTimeout: listener.HandshakeTotalTimeout,
+			StepTimeout:           listener.HandshakeStepTimeout,
 		})
 		if err != nil {
 			return nil, nil, err
@@ -284,39 +414,39 @@ func buildConnectors(cfg *config.Config, mode config.Mode, logger *slog.Logger) 
 		return dialer, nil, nil
 
 	case config.ProtocolHASPTLS:
-		spec, err := hashspec.New(string(cfg.Tunnel.HashAlgorithm))
+		spec, err := hashspec.New(string(listener.HashAlgorithm))
 		if err != nil {
 			return nil, nil, err
 		}
 		if mode == config.ModeServer {
-			authenticator, err := buildHASPAuthenticator(cfg, spec, "hasptls", logger)
+			authenticator, err := buildHASPAuthenticator(listener, spec, "hasptls", logger)
 			if err != nil {
 				return nil, nil, err
 			}
 			server, err := newHASPTLSServer(hasptls.ServerOptions{
 				Authenticator:         authenticator,
 				Spec:                  spec,
-				HandshakeTotalTimeout: cfg.Tunnel.HandshakeTotalTimeout,
+				HandshakeTotalTimeout: listener.HandshakeTotalTimeout,
 				Logger:                logger,
 			})
 			if err != nil {
 				return nil, nil, err
 			}
-			return tunnel.TCPDialer{Timeout: cfg.Tunnel.DialTimeout}, server, nil
+			return tunnel.TCPDialer{Timeout: listener.DialTimeout}, server, nil
 		}
-		if len(cfg.Tunnel.Users) != 1 {
+		if len(listener.Users) != 1 {
 			return nil, nil, fmt.Errorf("client hasptls requires exactly one user")
 		}
-		user, err := identity.New(spec, cfg.Tunnel.Users[0])
+		user, err := identity.New(spec, listener.Users[0])
 		if err != nil {
 			return nil, nil, err
 		}
 		haspDialer, err := hasp.NewDialer(hasp.DialerOptions{
-			BaseDialer:            &net.Dialer{Timeout: cfg.Tunnel.DialTimeout},
+			BaseDialer:            baseDialer,
 			Hash:                  spec,
 			Identity:              user,
-			HandshakeTotalTimeout: cfg.Tunnel.HandshakeTotalTimeout,
-			StepTimeout:           cfg.Tunnel.HandshakeStepTimeout,
+			HandshakeTotalTimeout: listener.HandshakeTotalTimeout,
+			StepTimeout:           listener.HandshakeStepTimeout,
 		})
 		if err != nil {
 			return nil, nil, err
@@ -325,7 +455,7 @@ func buildConnectors(cfg *config.Config, mode config.Mode, logger *slog.Logger) 
 			BaseDialer:            haspDialer,
 			Spec:                  spec,
 			Identity:              user,
-			HandshakeTotalTimeout: cfg.Tunnel.HandshakeTotalTimeout,
+			HandshakeTotalTimeout: listener.HandshakeTotalTimeout,
 		})
 		if err != nil {
 			return nil, nil, err
@@ -335,24 +465,24 @@ func buildConnectors(cfg *config.Config, mode config.Mode, logger *slog.Logger) 
 	case config.ProtocolTLS:
 		if mode == config.ModeServer {
 			server, err := tlsproxy.NewStaticServer(tlsproxy.StaticServerOptions{
-				CertFile:              cfg.Tunnel.TLS.CertFile,
-				KeyFile:               cfg.Tunnel.TLS.KeyFile,
-				HandshakeTotalTimeout: cfg.Tunnel.HandshakeTotalTimeout,
+				CertFile:              listener.TLS.CertFile,
+				KeyFile:               listener.TLS.KeyFile,
+				HandshakeTotalTimeout: listener.HandshakeTotalTimeout,
 				Logger:                logger,
 			})
 			if err != nil {
 				return nil, nil, err
 			}
-			return tunnel.TCPDialer{Timeout: cfg.Tunnel.DialTimeout}, server, nil
+			return tunnel.TCPDialer{Timeout: listener.DialTimeout}, server, nil
 		}
 		client, err := tlsproxy.NewStaticClient(tlsproxy.StaticClientOptions{
-			BaseDialer:            &net.Dialer{Timeout: cfg.Tunnel.DialTimeout},
-			CAFile:                cfg.Tunnel.TLS.CAFile,
-			ServerName:            cfg.Tunnel.TLS.ServerName,
-			InsecureSkipVerify:    cfg.Tunnel.TLS.InsecureSkipVerify,
-			SkipServerNameVerify:  cfg.Tunnel.TLS.SkipServerNameVerify,
-			CertHash:              cfg.Tunnel.TLS.CertHash,
-			HandshakeTotalTimeout: cfg.Tunnel.HandshakeTotalTimeout,
+			BaseDialer:            baseDialer,
+			CAFile:                listener.TLS.CAFile,
+			ServerName:            listener.TLS.ServerName,
+			InsecureSkipVerify:    listener.TLS.InsecureSkipVerify,
+			SkipServerNameVerify:  listener.TLS.SkipServerNameVerify,
+			CertHash:              listener.TLS.CertHash,
+			HandshakeTotalTimeout: listener.HandshakeTotalTimeout,
 			Logger:                logger,
 		})
 		if err != nil {
@@ -361,13 +491,13 @@ func buildConnectors(cfg *config.Config, mode config.Mode, logger *slog.Logger) 
 		return client, nil, nil
 
 	default:
-		return nil, nil, fmt.Errorf("protocol %q is not implemented yet", cfg.Tunnel.Protocol)
+		return nil, nil, fmt.Errorf("protocol %q is not implemented yet", listener.Protocol)
 	}
 }
 
 // buildASPAuthenticator 组装服务端 ASP 认证器。
-func buildASPAuthenticator(cfg *config.Config, spec hashspec.Spec, protocol string, logger *slog.Logger) (*asp.Authenticator, error) {
-	registry, err := identity.NewRegistry(spec, cfg.Tunnel.Users)
+func buildASPAuthenticator(listener *config.ListenerConfig, spec hashspec.Spec, protocol string, logger *slog.Logger) (*asp.Authenticator, error) {
+	registry, err := identity.NewRegistry(spec, listener.Users)
 	if err != nil {
 		return nil, err
 	}
@@ -375,16 +505,16 @@ func buildASPAuthenticator(cfg *config.Config, spec hashspec.Spec, protocol stri
 		Hash:                  spec,
 		Registry:              registry,
 		Protocol:              protocol,
-		AcceptTime:            cfg.Tunnel.AcceptTime,
-		Capacity:              cfg.Tunnel.ReplayCacheCapacity,
-		HandshakeTotalTimeout: cfg.Tunnel.HandshakeTotalTimeout,
+		AcceptTime:            listener.AcceptTime,
+		Capacity:              listener.ReplayCacheCapacity,
+		HandshakeTotalTimeout: listener.HandshakeTotalTimeout,
 		Logger:                logger,
 	})
 }
 
 // buildHASPAuthenticator 组装服务端 HASP 认证器。
-func buildHASPAuthenticator(cfg *config.Config, spec hashspec.Spec, protocol string, logger *slog.Logger) (*hasp.Authenticator, error) {
-	registry, err := identity.NewRegistry(spec, cfg.Tunnel.Users)
+func buildHASPAuthenticator(listener *config.ListenerConfig, spec hashspec.Spec, protocol string, logger *slog.Logger) (*hasp.Authenticator, error) {
+	registry, err := identity.NewRegistry(spec, listener.Users)
 	if err != nil {
 		return nil, err
 	}
@@ -392,8 +522,8 @@ func buildHASPAuthenticator(cfg *config.Config, spec hashspec.Spec, protocol str
 		Hash:                  spec,
 		Registry:              registry,
 		Protocol:              protocol,
-		HandshakeTotalTimeout: cfg.Tunnel.HandshakeTotalTimeout,
-		StepTimeout:           cfg.Tunnel.HandshakeStepTimeout,
+		HandshakeTotalTimeout: listener.HandshakeTotalTimeout,
+		StepTimeout:           listener.HandshakeStepTimeout,
 		Logger:                logger,
 	})
 }

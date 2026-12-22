@@ -425,62 +425,62 @@ func TestBuildConnectorsErrorBranches(t *testing.T) {
 	validUser := []auth.User{{Name: "alice", Secret: strings.Repeat("a", 32)}}
 	invalidUser := []auth.User{{Name: "", Secret: "x"}}
 
-	base := config.Config{
-		Tunnel: config.TunnelConfig{
-			Protocol:              config.ProtocolASP,
-			HashAlgorithm:         config.HashSHA3_256,
-			AcceptTime:            time.Minute,
-			HandshakeTotalTimeout: time.Second,
-			DialTimeout:           time.Second,
-			Users:                 validUser,
-		},
+	base := config.ListenerConfig{
+		Mode:                  config.ModeServer,
+		Protocol:              config.ProtocolASP,
+		HashAlgorithm:         config.HashSHA3_256,
+		AcceptTime:            time.Minute,
+		HandshakeTotalTimeout: time.Second,
+		DialTimeout:           time.Second,
+		Users:                 validUser,
 	}
 
 	cases := []struct {
 		name   string
-		mutate func(*config.Config)
+		mutate func(*config.ListenerConfig)
 		mode   config.Mode
 	}{
-		{"asp invalid hash", func(c *config.Config) { c.Tunnel.HashAlgorithm = "md5" }, config.ModeServer},
-		{"asp invalid registry", func(c *config.Config) { c.Tunnel.Users = invalidUser }, config.ModeServer},
-		{"asp invalid accept time", func(c *config.Config) { c.Tunnel.AcceptTime = 0 }, config.ModeServer},
-		{"asp client no users", func(c *config.Config) { c.Tunnel.Users = nil }, config.ModeClient},
-		{"asp client invalid identity", func(c *config.Config) { c.Tunnel.Users = invalidUser }, config.ModeClient},
-		{"asp client invalid dialer", func(c *config.Config) { c.Tunnel.HandshakeTotalTimeout = 0 }, config.ModeClient},
-		{"asptls invalid hash", func(c *config.Config) {
-			c.Tunnel.Protocol = config.ProtocolASPTLS
-			c.Tunnel.HashAlgorithm = "md5"
+		{"asp invalid hash", func(c *config.ListenerConfig) { c.HashAlgorithm = "md5" }, config.ModeServer},
+		{"asp invalid registry", func(c *config.ListenerConfig) { c.Users = invalidUser }, config.ModeServer},
+		{"asp invalid accept time", func(c *config.ListenerConfig) { c.AcceptTime = 0 }, config.ModeServer},
+		{"asp client no users", func(c *config.ListenerConfig) { c.Users = nil }, config.ModeClient},
+		{"asp client invalid identity", func(c *config.ListenerConfig) { c.Users = invalidUser }, config.ModeClient},
+		{"asp client invalid dialer", func(c *config.ListenerConfig) { c.HandshakeTotalTimeout = 0 }, config.ModeClient},
+		{"asptls invalid hash", func(c *config.ListenerConfig) {
+			c.Protocol = config.ProtocolASPTLS
+			c.HashAlgorithm = "md5"
 		}, config.ModeServer},
-		{"asptls invalid registry", func(c *config.Config) {
-			c.Tunnel.Protocol = config.ProtocolASPTLS
-			c.Tunnel.Users = invalidUser
+		{"asptls invalid registry", func(c *config.ListenerConfig) {
+			c.Protocol = config.ProtocolASPTLS
+			c.Users = invalidUser
 		}, config.ModeServer},
-		{"asptls invalid accept time", func(c *config.Config) {
-			c.Tunnel.Protocol = config.ProtocolASPTLS
-			c.Tunnel.AcceptTime = 0
+		{"asptls invalid accept time", func(c *config.ListenerConfig) {
+			c.Protocol = config.ProtocolASPTLS
+			c.AcceptTime = 0
 		}, config.ModeServer},
-		{"asptls client no users", func(c *config.Config) {
-			c.Tunnel.Protocol = config.ProtocolASPTLS
-			c.Tunnel.Users = nil
+		{"asptls client no users", func(c *config.ListenerConfig) {
+			c.Protocol = config.ProtocolASPTLS
+			c.Users = nil
 		}, config.ModeClient},
-		{"asptls client invalid identity", func(c *config.Config) {
-			c.Tunnel.Protocol = config.ProtocolASPTLS
-			c.Tunnel.Users = invalidUser
+		{"asptls client invalid identity", func(c *config.ListenerConfig) {
+			c.Protocol = config.ProtocolASPTLS
+			c.Users = invalidUser
 		}, config.ModeClient},
-		{"asptls client invalid dialer", func(c *config.Config) {
-			c.Tunnel.Protocol = config.ProtocolASPTLS
-			c.Tunnel.HandshakeTotalTimeout = 0
+		{"asptls client invalid dialer", func(c *config.ListenerConfig) {
+			c.Protocol = config.ProtocolASPTLS
+			c.HandshakeTotalTimeout = 0
 		}, config.ModeClient},
-		{"tls server missing certificate", func(c *config.Config) {
-			c.Tunnel.Protocol = config.ProtocolTLS
-			c.Tunnel.Users = nil
+		{"tls server missing certificate", func(c *config.ListenerConfig) {
+			c.Protocol = config.ProtocolTLS
+			c.Users = nil
 		}, config.ModeServer},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg := base
 			tc.mutate(&cfg)
-			if _, _, err := buildConnectors(&cfg, tc.mode, logger); err == nil {
+			cfg.Mode = tc.mode
+			if _, _, err := buildConnectors(&cfg, logger); err == nil {
 				t.Fatal("expected buildConnectors error")
 			}
 		})
@@ -491,15 +491,14 @@ func TestBuildConnectorsErrorBranches(t *testing.T) {
 func TestBuildConnectorsTLSServer(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	certFile, keyFile := writeCmdCertificate(t)
-	cfg := config.Config{
-		Tunnel: config.TunnelConfig{
-			Protocol:              config.ProtocolTLS,
-			HandshakeTotalTimeout: time.Second,
-			DialTimeout:           time.Second,
-			TLS:                   config.TLSConfig{CertFile: certFile, KeyFile: keyFile},
-		},
+	cfg := config.ListenerConfig{
+		Mode:                  config.ModeServer,
+		Protocol:              config.ProtocolTLS,
+		HandshakeTotalTimeout: time.Second,
+		DialTimeout:           time.Second,
+		TLS:                   config.TLSConfig{CertFile: certFile, KeyFile: keyFile},
 	}
-	dialer, handshaker, err := buildConnectors(&cfg, config.ModeServer, logger)
+	dialer, handshaker, err := buildConnectors(&cfg, logger)
 	if err != nil {
 		t.Fatalf("buildConnectors returned error: %v", err)
 	}
@@ -526,20 +525,20 @@ func TestBuildConnectorsConstructorErrors(t *testing.T) {
 		return nil, constructorErr
 	}
 
-	cfg := config.Config{
-		Tunnel: config.TunnelConfig{
-			Protocol:              config.ProtocolASPTLS,
-			HashAlgorithm:         config.HashSHA3_256,
-			AcceptTime:            time.Minute,
-			HandshakeTotalTimeout: time.Second,
-			DialTimeout:           time.Second,
-			Users:                 []auth.User{{Name: "alice", Secret: strings.Repeat("a", 32)}},
-		},
+	cfg := config.ListenerConfig{
+		Mode:                  config.ModeServer,
+		Protocol:              config.ProtocolASPTLS,
+		HashAlgorithm:         config.HashSHA3_256,
+		AcceptTime:            time.Minute,
+		HandshakeTotalTimeout: time.Second,
+		DialTimeout:           time.Second,
+		Users:                 []auth.User{{Name: "alice", Secret: strings.Repeat("a", 32)}},
 	}
-	if _, _, err := buildConnectors(&cfg, config.ModeServer, logger); !errors.Is(err, constructorErr) {
+	if _, _, err := buildConnectors(&cfg, logger); !errors.Is(err, constructorErr) {
 		t.Fatalf("server error = %v, want constructor error", err)
 	}
-	if _, _, err := buildConnectors(&cfg, config.ModeClient, logger); !errors.Is(err, constructorErr) {
+	cfg.Mode = config.ModeClient
+	if _, _, err := buildConnectors(&cfg, logger); !errors.Is(err, constructorErr) {
 		t.Fatalf("client error = %v, want constructor error", err)
 	}
 }

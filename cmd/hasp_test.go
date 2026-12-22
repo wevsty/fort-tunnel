@@ -15,18 +15,17 @@ import (
 	"fort-tunnel/internal/tunnel"
 )
 
-// haspBaseConfig 返回 HASP 类型的合法基础配置。
-func haspBaseConfig(protocol config.Protocol) config.Config {
-	return config.Config{
-		Tunnel: config.TunnelConfig{
-			Protocol:              protocol,
-			HashAlgorithm:         config.HashSHA3_256,
-			AcceptTime:            time.Minute,
-			HandshakeTotalTimeout: time.Second,
-			HandshakeStepTimeout:  time.Second,
-			DialTimeout:           time.Second,
-			Users:                 []auth.User{{Name: "alice", Secret: strings.Repeat("a", 32)}},
-		},
+// haspBaseConfig 返回 HASP 类型的服务端合法基础配置。
+func haspBaseConfig(protocol config.Protocol) config.ListenerConfig {
+	return config.ListenerConfig{
+		Mode:                  config.ModeServer,
+		Protocol:              protocol,
+		HashAlgorithm:         config.HashSHA3_256,
+		AcceptTime:            time.Minute,
+		HandshakeTotalTimeout: time.Second,
+		HandshakeStepTimeout:  time.Second,
+		DialTimeout:           time.Second,
+		Users:                 []auth.User{{Name: "alice", Secret: strings.Repeat("a", 32)}},
 	}
 }
 
@@ -36,7 +35,7 @@ func TestBuildConnectorsHASP(t *testing.T) {
 	for _, protocol := range []config.Protocol{config.ProtocolHASP, config.ProtocolHASPTLS} {
 		t.Run(string(protocol), func(t *testing.T) {
 			cfg := haspBaseConfig(protocol)
-			serverDialer, serverHandshaker, err := buildConnectors(&cfg, config.ModeServer, logger)
+			serverDialer, serverHandshaker, err := buildConnectors(&cfg, logger)
 			if err != nil {
 				t.Fatalf("server buildConnectors returned error: %v", err)
 			}
@@ -44,7 +43,8 @@ func TestBuildConnectorsHASP(t *testing.T) {
 				t.Fatal("server connectors should not be nil")
 			}
 
-			clientDialer, clientHandshaker, err := buildConnectors(&cfg, config.ModeClient, logger)
+			cfg.Mode = config.ModeClient
+			clientDialer, clientHandshaker, err := buildConnectors(&cfg, logger)
 			if err != nil {
 				t.Fatalf("client buildConnectors returned error: %v", err)
 			}
@@ -65,22 +65,23 @@ func TestBuildConnectorsHASPErrorBranches(t *testing.T) {
 			cases := []struct {
 				name   string
 				mode   config.Mode
-				mutate func(*config.Config)
+				mutate func(*config.ListenerConfig)
 			}{
-				{"invalid hash", config.ModeServer, func(c *config.Config) { c.Tunnel.HashAlgorithm = "md5" }},
-				{"server invalid registry", config.ModeServer, func(c *config.Config) { c.Tunnel.Users = invalidUser }},
-				{"server zero handshake total timeout", config.ModeServer, func(c *config.Config) { c.Tunnel.HandshakeTotalTimeout = 0 }},
-				{"server zero step timeout", config.ModeServer, func(c *config.Config) { c.Tunnel.HandshakeStepTimeout = 0 }},
-				{"client no users", config.ModeClient, func(c *config.Config) { c.Tunnel.Users = nil }},
-				{"client invalid identity", config.ModeClient, func(c *config.Config) { c.Tunnel.Users = invalidUser }},
-				{"client zero handshake total timeout", config.ModeClient, func(c *config.Config) { c.Tunnel.HandshakeTotalTimeout = 0 }},
-				{"client zero step timeout", config.ModeClient, func(c *config.Config) { c.Tunnel.HandshakeStepTimeout = 0 }},
+				{"invalid hash", config.ModeServer, func(c *config.ListenerConfig) { c.HashAlgorithm = "md5" }},
+				{"server invalid registry", config.ModeServer, func(c *config.ListenerConfig) { c.Users = invalidUser }},
+				{"server zero handshake total timeout", config.ModeServer, func(c *config.ListenerConfig) { c.HandshakeTotalTimeout = 0 }},
+				{"server zero step timeout", config.ModeServer, func(c *config.ListenerConfig) { c.HandshakeStepTimeout = 0 }},
+				{"client no users", config.ModeClient, func(c *config.ListenerConfig) { c.Users = nil }},
+				{"client invalid identity", config.ModeClient, func(c *config.ListenerConfig) { c.Users = invalidUser }},
+				{"client zero handshake total timeout", config.ModeClient, func(c *config.ListenerConfig) { c.HandshakeTotalTimeout = 0 }},
+				{"client zero step timeout", config.ModeClient, func(c *config.ListenerConfig) { c.HandshakeStepTimeout = 0 }},
 			}
 			for _, tc := range cases {
 				t.Run(tc.name, func(t *testing.T) {
 					cfg := haspBaseConfig(protocol)
+					cfg.Mode = tc.mode
 					tc.mutate(&cfg)
-					if _, _, err := buildConnectors(&cfg, tc.mode, logger); err == nil {
+					if _, _, err := buildConnectors(&cfg, logger); err == nil {
 						t.Fatal("expected buildConnectors error")
 					}
 				})
@@ -108,10 +109,11 @@ func TestBuildConnectorsHASPTLSConstructorErrors(t *testing.T) {
 	}
 
 	cfg := haspBaseConfig(config.ProtocolHASPTLS)
-	if _, _, err := buildConnectors(&cfg, config.ModeServer, logger); !errors.Is(err, constructorErr) {
+	if _, _, err := buildConnectors(&cfg, logger); !errors.Is(err, constructorErr) {
 		t.Fatalf("server error = %v, want constructor error", err)
 	}
-	if _, _, err := buildConnectors(&cfg, config.ModeClient, logger); !errors.Is(err, constructorErr) {
+	cfg.Mode = config.ModeClient
+	if _, _, err := buildConnectors(&cfg, logger); !errors.Is(err, constructorErr) {
 		t.Fatalf("client error = %v, want constructor error", err)
 	}
 }

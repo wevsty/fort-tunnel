@@ -9,7 +9,7 @@ var (
 	debug      bool
 )
 
-// runCmd 使用 YAML 配置启动隧道，运行模式由 listen.mode 决定。
+// runCmd 使用 YAML 配置启动隧道，每个监听条目的运行模式由条目 mode 决定。
 var runCmd = &cobra.Command{
 	Use:   "run",
 	Short: "Run the tunnel using a YAML configuration file",

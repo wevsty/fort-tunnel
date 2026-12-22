@@ -35,29 +35,29 @@ func TestLoadDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load returned error: %v", err)
 	}
-	if cfg.Tunnel.HashAlgorithm != HashBLAKE2b256 {
-		t.Fatalf("unexpected hash algorithm: %q", cfg.Tunnel.HashAlgorithm)
+	if cfg.Listens[0].HashAlgorithm != HashBLAKE2b256 {
+		t.Fatalf("unexpected hash algorithm: %q", cfg.Listens[0].HashAlgorithm)
 	}
-	if cfg.Tunnel.AcceptTime != 60*time.Second {
-		t.Fatalf("unexpected accept_time: %v", cfg.Tunnel.AcceptTime)
+	if cfg.Listens[0].AcceptTime != 60*time.Second {
+		t.Fatalf("unexpected accept_time: %v", cfg.Listens[0].AcceptTime)
 	}
-	if cfg.Tunnel.ReplayCacheCapacity != asp.DefaultReplayCacheCapacity {
-		t.Fatalf("unexpected replay_cache_capacity: %d", cfg.Tunnel.ReplayCacheCapacity)
+	if cfg.Listens[0].ReplayCacheCapacity != asp.DefaultReplayCacheCapacity {
+		t.Fatalf("unexpected replay_cache_capacity: %d", cfg.Listens[0].ReplayCacheCapacity)
 	}
-	if cfg.Tunnel.HandshakeTotalTimeout != 5*time.Second {
-		t.Fatalf("unexpected handshake_total_timeout: %v", cfg.Tunnel.HandshakeTotalTimeout)
+	if cfg.Listens[0].HandshakeTotalTimeout != 5*time.Second {
+		t.Fatalf("unexpected handshake_total_timeout: %v", cfg.Listens[0].HandshakeTotalTimeout)
 	}
-	if cfg.Tunnel.DialTimeout != 10*time.Second {
-		t.Fatalf("unexpected dial_timeout: %v", cfg.Tunnel.DialTimeout)
+	if cfg.Listens[0].DialTimeout != 10*time.Second {
+		t.Fatalf("unexpected dial_timeout: %v", cfg.Listens[0].DialTimeout)
 	}
-	if cfg.Tunnel.IdleTimeout != 0 {
-		t.Fatalf("unexpected idle_timeout: %v", cfg.Tunnel.IdleTimeout)
+	if cfg.Listens[0].IdleTimeout != 0 {
+		t.Fatalf("unexpected idle_timeout: %v", cfg.Listens[0].IdleTimeout)
 	}
 	if cfg.Log.Level != "info" || cfg.Log.Format != "text" {
 		t.Fatalf("unexpected log defaults: %#v", cfg.Log)
 	}
-	if len(cfg.Tunnel.Users) != 1 {
-		t.Fatalf("unexpected users: %#v", cfg.Tunnel.Users)
+	if len(cfg.Listens[0].Users) != 1 {
+		t.Fatalf("unexpected users: %#v", cfg.Listens[0].Users)
 	}
 }
 
@@ -67,8 +67,8 @@ func TestAcceptTimeUpperBound(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load returned error: %v", err)
 	}
-	if cfg.Tunnel.AcceptTime != MaxAcceptTime {
-		t.Fatalf("unexpected accept_time: %v", cfg.Tunnel.AcceptTime)
+	if cfg.Listens[0].AcceptTime != MaxAcceptTime {
+		t.Fatalf("unexpected accept_time: %v", cfg.Listens[0].AcceptTime)
 	}
 	if err := cfg.Validate(); err != nil {
 		t.Fatalf("Validate returned error: %v", err)
@@ -122,26 +122,26 @@ log:
 	if err != nil {
 		t.Fatalf("Load returned error: %v", err)
 	}
-	if cfg.Mode != ModeServer {
-		t.Fatalf("unexpected mode: %q", cfg.Mode)
+	if cfg.Listens[0].Mode != ModeServer {
+		t.Fatalf("unexpected mode: %q", cfg.Listens[0].Mode)
 	}
-	if cfg.Tunnel.HashAlgorithm != HashSHA512 {
-		t.Fatalf("unexpected hash algorithm: %q", cfg.Tunnel.HashAlgorithm)
+	if cfg.Listens[0].HashAlgorithm != HashSHA512 {
+		t.Fatalf("unexpected hash algorithm: %q", cfg.Listens[0].HashAlgorithm)
 	}
-	if cfg.Tunnel.AcceptTime != 30*time.Second {
-		t.Fatalf("unexpected accept_time: %v", cfg.Tunnel.AcceptTime)
+	if cfg.Listens[0].AcceptTime != 30*time.Second {
+		t.Fatalf("unexpected accept_time: %v", cfg.Listens[0].AcceptTime)
 	}
-	if cfg.Tunnel.ReplayCacheCapacity != 128 {
-		t.Fatalf("unexpected replay_cache_capacity: %d", cfg.Tunnel.ReplayCacheCapacity)
+	if cfg.Listens[0].ReplayCacheCapacity != 128 {
+		t.Fatalf("unexpected replay_cache_capacity: %d", cfg.Listens[0].ReplayCacheCapacity)
 	}
-	if cfg.Tunnel.HandshakeTotalTimeout != 3*time.Second {
-		t.Fatalf("unexpected handshake_total_timeout: %v", cfg.Tunnel.HandshakeTotalTimeout)
+	if cfg.Listens[0].HandshakeTotalTimeout != 3*time.Second {
+		t.Fatalf("unexpected handshake_total_timeout: %v", cfg.Listens[0].HandshakeTotalTimeout)
 	}
-	if cfg.Tunnel.DialTimeout != 4*time.Second {
-		t.Fatalf("unexpected dial_timeout: %v", cfg.Tunnel.DialTimeout)
+	if cfg.Listens[0].DialTimeout != 4*time.Second {
+		t.Fatalf("unexpected dial_timeout: %v", cfg.Listens[0].DialTimeout)
 	}
-	if cfg.Tunnel.IdleTimeout != 5*time.Second {
-		t.Fatalf("unexpected idle_timeout: %v", cfg.Tunnel.IdleTimeout)
+	if cfg.Listens[0].IdleTimeout != 5*time.Second {
+		t.Fatalf("unexpected idle_timeout: %v", cfg.Listens[0].IdleTimeout)
 	}
 	if cfg.Log.Level != "debug" || cfg.Log.Format != "json" {
 		t.Fatalf("unexpected log config: %#v", cfg.Log)
@@ -229,7 +229,7 @@ func TestInvalidValuesRejected(t *testing.T) {
 	}
 }
 
-// TestModeRequired 检查缺少 listen.mode 时拒绝启动。
+// TestModeRequired 检查缺少监听条目 mode 时拒绝启动。
 func TestModeRequired(t *testing.T) {
 	content := `
 listen:
@@ -308,8 +308,8 @@ listen:
 	if err := cfg.Validate(); err != nil {
 		t.Fatalf("Validate returned error: %v", err)
 	}
-	if cfg.Tunnel.ReplayCacheCapacity != 0 {
-		t.Fatalf("replay_cache_capacity = %d, want 0", cfg.Tunnel.ReplayCacheCapacity)
+	if cfg.Listens[0].ReplayCacheCapacity != 0 {
+		t.Fatalf("replay_cache_capacity = %d, want 0", cfg.Listens[0].ReplayCacheCapacity)
 	}
 }
 
@@ -395,11 +395,11 @@ listen:
 	if err != nil {
 		t.Fatalf("Load returned error: %v", err)
 	}
-	if cfg.Tunnel.TLS.CertFile != filepath.Join(dir, "certs", "server.crt") {
-		t.Fatalf("unexpected cert path: %q", cfg.Tunnel.TLS.CertFile)
+	if cfg.Listens[0].TLS.CertFile != filepath.Join(dir, "certs", "server.crt") {
+		t.Fatalf("unexpected cert path: %q", cfg.Listens[0].TLS.CertFile)
 	}
-	if cfg.Tunnel.TLS.KeyFile != filepath.Join(dir, "certs", "server.key") {
-		t.Fatalf("unexpected key path: %q", cfg.Tunnel.TLS.KeyFile)
+	if cfg.Listens[0].TLS.KeyFile != filepath.Join(dir, "certs", "server.key") {
+		t.Fatalf("unexpected key path: %q", cfg.Listens[0].TLS.KeyFile)
 	}
 	if err := cfg.Validate(); err != nil {
 		t.Fatalf("Validate returned error: %v", err)
@@ -424,11 +424,11 @@ func TestUsersFileRelativePath(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load returned error: %v", err)
 	}
-	if len(cfg.Tunnel.Users) != 2 {
-		t.Fatalf("expected 2 users, got %d", len(cfg.Tunnel.Users))
+	if len(cfg.Listens[0].Users) != 2 {
+		t.Fatalf("expected 2 users, got %d", len(cfg.Listens[0].Users))
 	}
-	if cfg.Tunnel.UsersFile != usersPath {
-		t.Fatalf("unexpected users file path: %q", cfg.Tunnel.UsersFile)
+	if cfg.Listens[0].UsersFile != usersPath {
+		t.Fatalf("unexpected users file path: %q", cfg.Listens[0].UsersFile)
 	}
 
 	content = `
@@ -478,11 +478,11 @@ listen:
 	if err != nil {
 		t.Fatalf("Load returned error: %v", err)
 	}
-	if cfg.Tunnel.Listen != "[::]:2200" {
-		t.Fatalf("unexpected listen address: %q", cfg.Tunnel.Listen)
+	if cfg.Listens[0].Listen != "[::]:2200" {
+		t.Fatalf("unexpected listen address: %q", cfg.Listens[0].Listen)
 	}
-	if cfg.Tunnel.Connect != "[::1]:22" {
-		t.Fatalf("unexpected connect address: %q", cfg.Tunnel.Connect)
+	if cfg.Listens[0].Connect != "[::1]:22" {
+		t.Fatalf("unexpected connect address: %q", cfg.Listens[0].Connect)
 	}
 	if err := cfg.Validate(); err != nil {
 		t.Fatalf("Validate returned error: %v", err)
@@ -530,8 +530,8 @@ listen:
 			if err != nil {
 				t.Fatalf("Load returned error: %v", err)
 			}
-			if string(cfg.Tunnel.HashAlgorithm) != algorithm {
-				t.Fatalf("hash_algorithm = %q, want %q", cfg.Tunnel.HashAlgorithm, algorithm)
+			if string(cfg.Listens[0].HashAlgorithm) != algorithm {
+				t.Fatalf("hash_algorithm = %q, want %q", cfg.Listens[0].HashAlgorithm, algorithm)
 			}
 			if err := cfg.Validate(); err != nil {
 				t.Fatalf("Validate returned error: %v", err)
@@ -558,8 +558,8 @@ listen:
 			if err != nil {
 				t.Fatalf("Load returned error: %v", err)
 			}
-			if string(cfg.Tunnel.HashAlgorithm) != algorithm {
-				t.Fatalf("hash_algorithm = %q, want %q", cfg.Tunnel.HashAlgorithm, algorithm)
+			if string(cfg.Listens[0].HashAlgorithm) != algorithm {
+				t.Fatalf("hash_algorithm = %q, want %q", cfg.Listens[0].HashAlgorithm, algorithm)
 			}
 			if err := cfg.Validate(); err != nil {
 				t.Fatalf("Validate returned error: %v", err)
@@ -733,17 +733,17 @@ listen:
 		t.Fatalf("Validate returned error: %v", err)
 	}
 
-	if cfg.Tunnel.TLS.CAFile != filepath.Join(dir, "certs", "ca.pem") {
-		t.Fatalf("ca_file = %q", cfg.Tunnel.TLS.CAFile)
+	if cfg.Listens[0].TLS.CAFile != filepath.Join(dir, "certs", "ca.pem") {
+		t.Fatalf("ca_file = %q", cfg.Listens[0].TLS.CAFile)
 	}
-	if cfg.Tunnel.TLS.ServerName != "tunnel.example.com" {
-		t.Fatalf("server_name = %q", cfg.Tunnel.TLS.ServerName)
+	if cfg.Listens[0].TLS.ServerName != "tunnel.example.com" {
+		t.Fatalf("server_name = %q", cfg.Listens[0].TLS.ServerName)
 	}
-	if !cfg.Tunnel.TLS.InsecureSkipVerify {
+	if !cfg.Listens[0].TLS.InsecureSkipVerify {
 		t.Fatal("insecure_skip_verify should be true")
 	}
-	if cfg.Tunnel.TLS.CertHash != strings.Repeat("ab", 32) {
-		t.Fatalf("cert_hash = %q", cfg.Tunnel.TLS.CertHash)
+	if cfg.Listens[0].TLS.CertHash != strings.Repeat("ab", 32) {
+		t.Fatalf("cert_hash = %q", cfg.Listens[0].TLS.CertHash)
 	}
 }
 
@@ -763,7 +763,7 @@ listen:
 	if err != nil {
 		t.Fatalf("Load returned error: %v", err)
 	}
-	if !cfg.Tunnel.TLS.SkipServerNameVerify {
+	if !cfg.Listens[0].TLS.SkipServerNameVerify {
 		t.Fatal("skip_server_name_verify should be true")
 	}
 	if err := cfg.Validate(); err != nil {

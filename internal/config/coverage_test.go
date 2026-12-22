@@ -61,8 +61,9 @@ func TestBuildErrorBranches(t *testing.T) {
 // baseValidConfig 返回一个可通过服务端校验的配置。
 func baseValidConfig() *Config {
 	return &Config{
-		Mode: ModeServer,
-		Tunnel: TunnelConfig{
+		Listens: []ListenerConfig{{
+			Name:                  "default",
+			Mode:                  ModeServer,
 			Listen:                "127.0.0.1:2200",
 			Connect:               "127.0.0.1:22",
 			Protocol:              ProtocolASP,
@@ -73,7 +74,7 @@ func baseValidConfig() *Config {
 			HandshakeStepTimeout:  time.Second,
 			DialTimeout:           time.Second,
 			Users:                 []auth.User{{Name: "alice", Secret: "secret"}},
-		},
+		}},
 		Access: defaultAccessConfig(),
 		Limit:  defaultLimitConfig(),
 		Log:    LogConfig{Level: "info", Format: "text"},
@@ -91,28 +92,28 @@ func TestValidateErrorBranches(t *testing.T) {
 		name   string
 		mutate func(*Config)
 	}{
-		{"missing listen", func(c *Config) { c.Tunnel.Listen = "" }},
-		{"invalid listen", func(c *Config) { c.Tunnel.Listen = "bad" }},
-		{"missing connect", func(c *Config) { c.Tunnel.Connect = "" }},
-		{"invalid connect port", func(c *Config) { c.Tunnel.Connect = "127.0.0.1:0" }},
-		{"invalid server protocol", func(c *Config) { c.Tunnel.Protocol = "bogus" }},
+		{"missing listen", func(c *Config) { c.Listens[0].Listen = "" }},
+		{"invalid listen", func(c *Config) { c.Listens[0].Listen = "bad" }},
+		{"missing connect", func(c *Config) { c.Listens[0].Connect = "" }},
+		{"invalid connect port", func(c *Config) { c.Listens[0].Connect = "127.0.0.1:0" }},
+		{"invalid server protocol", func(c *Config) { c.Listens[0].Protocol = "bogus" }},
 		{"invalid client protocol", func(c *Config) {
-			c.Mode = ModeClient
-			c.Tunnel.Protocol = "bogus"
+			c.Listens[0].Mode = ModeClient
+			c.Listens[0].Protocol = "bogus"
 		}},
-		{"invalid mode", func(c *Config) { c.Mode = "bogus" }},
-		{"invalid hash", func(c *Config) { c.Tunnel.HashAlgorithm = "md5" }},
-		{"zero accept time", func(c *Config) { c.Tunnel.AcceptTime = 0 }},
-		{"too large accept time", func(c *Config) { c.Tunnel.AcceptTime = MaxAcceptTime + time.Second }},
-		{"zero handshake total timeout", func(c *Config) { c.Tunnel.HandshakeTotalTimeout = 0 }},
-		{"zero handshake step timeout", func(c *Config) { c.Tunnel.HandshakeStepTimeout = 0 }},
-		{"zero dial timeout", func(c *Config) { c.Tunnel.DialTimeout = 0 }},
-		{"negative idle timeout", func(c *Config) { c.Tunnel.IdleTimeout = -time.Second }},
+		{"invalid mode", func(c *Config) { c.Listens[0].Mode = "bogus" }},
+		{"invalid hash", func(c *Config) { c.Listens[0].HashAlgorithm = "md5" }},
+		{"zero accept time", func(c *Config) { c.Listens[0].AcceptTime = 0 }},
+		{"too large accept time", func(c *Config) { c.Listens[0].AcceptTime = MaxAcceptTime + time.Second }},
+		{"zero handshake total timeout", func(c *Config) { c.Listens[0].HandshakeTotalTimeout = 0 }},
+		{"zero handshake step timeout", func(c *Config) { c.Listens[0].HandshakeStepTimeout = 0 }},
+		{"zero dial timeout", func(c *Config) { c.Listens[0].DialTimeout = 0 }},
+		{"negative idle timeout", func(c *Config) { c.Listens[0].IdleTimeout = -time.Second }},
 		{"invalid cert hash", func(c *Config) {
-			c.Mode = ModeClient
-			c.Tunnel.Protocol = ProtocolTLS
-			c.Tunnel.Users = nil
-			c.Tunnel.TLS.CertHash = "not-hex"
+			c.Listens[0].Mode = ModeClient
+			c.Listens[0].Protocol = ProtocolTLS
+			c.Listens[0].Users = nil
+			c.Listens[0].TLS.CertHash = "not-hex"
 		}},
 	}
 	for _, tc := range cases {

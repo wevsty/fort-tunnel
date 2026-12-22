@@ -181,18 +181,17 @@ listen:
 func TestBuildConnectors(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	users := []auth.User{{Name: "alice", Secret: strings.Repeat("a", 32)}}
-	base := config.Config{
-		Tunnel: config.TunnelConfig{
-			Protocol:              config.ProtocolASP,
-			HashAlgorithm:         config.HashSHA3_256,
-			AcceptTime:            60 * time.Second,
-			HandshakeTotalTimeout: 5 * time.Second,
-			DialTimeout:           2 * time.Second,
-			Users:                 users,
-		},
+	base := config.ListenerConfig{
+		Mode:                  config.ModeServer,
+		Protocol:              config.ProtocolASP,
+		HashAlgorithm:         config.HashSHA3_256,
+		AcceptTime:            60 * time.Second,
+		HandshakeTotalTimeout: 5 * time.Second,
+		DialTimeout:           2 * time.Second,
+		Users:                 users,
 	}
 
-	serverDialer, serverHandshaker, err := buildConnectors(&base, config.ModeServer, logger)
+	serverDialer, serverHandshaker, err := buildConnectors(&base, logger)
 	if err != nil {
 		t.Fatalf("server buildConnectors returned error: %v", err)
 	}
@@ -200,7 +199,9 @@ func TestBuildConnectors(t *testing.T) {
 		t.Fatal("server connectors should not be nil")
 	}
 
-	clientDialer, clientHandshaker, err := buildConnectors(&base, config.ModeClient, logger)
+	clientConfig := base
+	clientConfig.Mode = config.ModeClient
+	clientDialer, clientHandshaker, err := buildConnectors(&clientConfig, logger)
 	if err != nil {
 		t.Fatalf("client buildConnectors returned error: %v", err)
 	}
@@ -209,8 +210,8 @@ func TestBuildConnectors(t *testing.T) {
 	}
 
 	tcpConfig := base
-	tcpConfig.Tunnel.Protocol = config.ProtocolTCP
-	tcpDialer, tcpHandshaker, err := buildConnectors(&tcpConfig, config.ModeServer, logger)
+	tcpConfig.Protocol = config.ProtocolTCP
+	tcpDialer, tcpHandshaker, err := buildConnectors(&tcpConfig, logger)
 	if err != nil {
 		t.Fatalf("tcp buildConnectors returned error: %v", err)
 	}
@@ -219,35 +220,38 @@ func TestBuildConnectors(t *testing.T) {
 	}
 
 	asptlsConfig := base
-	asptlsConfig.Tunnel.Protocol = config.ProtocolASPTLS
-	if _, handshaker, err := buildConnectors(&asptlsConfig, config.ModeServer, logger); err != nil {
+	asptlsConfig.Protocol = config.ProtocolASPTLS
+	if _, handshaker, err := buildConnectors(&asptlsConfig, logger); err != nil {
 		t.Fatalf("asptls server buildConnectors returned error: %v", err)
 	} else if handshaker == nil {
 		t.Fatal("asptls server handshaker is nil")
 	}
-	if dialer, handshaker, err := buildConnectors(&asptlsConfig, config.ModeClient, logger); err != nil {
+	asptlsClient := asptlsConfig
+	asptlsClient.Mode = config.ModeClient
+	if dialer, handshaker, err := buildConnectors(&asptlsClient, logger); err != nil {
 		t.Fatalf("asptls client buildConnectors returned error: %v", err)
 	} else if dialer == nil || handshaker != nil {
 		t.Fatal("asptls client connectors are invalid")
 	}
 
 	tlsClient := base
-	tlsClient.Tunnel.Protocol = config.ProtocolTLS
-	if dialer, handshaker, err := buildConnectors(&tlsClient, config.ModeClient, logger); err != nil {
+	tlsClient.Mode = config.ModeClient
+	tlsClient.Protocol = config.ProtocolTLS
+	if dialer, handshaker, err := buildConnectors(&tlsClient, logger); err != nil {
 		t.Fatalf("client tls buildConnectors returned error: %v", err)
 	} else if dialer == nil || handshaker != nil {
 		t.Fatal("client tls connectors are invalid")
 	}
 
 	missingCA := tlsClient
-	missingCA.Tunnel.TLS.CAFile = filepath.Join(t.TempDir(), "missing-ca.pem")
-	if _, _, err := buildConnectors(&missingCA, config.ModeClient, logger); err == nil {
+	missingCA.TLS.CAFile = filepath.Join(t.TempDir(), "missing-ca.pem")
+	if _, _, err := buildConnectors(&missingCA, logger); err == nil {
 		t.Fatal("expected missing CA file error")
 	}
 
 	unsupported := base
-	unsupported.Tunnel.Protocol = config.Protocol("bogus")
-	if _, _, err := buildConnectors(&unsupported, config.ModeServer, logger); err == nil {
+	unsupported.Protocol = config.Protocol("bogus")
+	if _, _, err := buildConnectors(&unsupported, logger); err == nil {
 		t.Fatal("expected unsupported protocol error")
 	}
 }

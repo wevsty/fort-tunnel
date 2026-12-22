@@ -12,8 +12,8 @@ func TestHASPProtocolConfiguration(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load returned error: %v", err)
 	}
-	if cfg.Tunnel.HandshakeStepTimeout != DefaultHandshakeStepTimeout {
-		t.Fatalf("handshake_step_timeout = %v, want %v", cfg.Tunnel.HandshakeStepTimeout, DefaultHandshakeStepTimeout)
+	if cfg.Listens[0].HandshakeStepTimeout != DefaultHandshakeStepTimeout {
+		t.Fatalf("handshake_step_timeout = %v, want %v", cfg.Listens[0].HandshakeStepTimeout, DefaultHandshakeStepTimeout)
 	}
 
 	for _, protocol := range []string{"hasp", "hasptls"} {
@@ -33,11 +33,11 @@ listen:
 			if err != nil {
 				t.Fatalf("Load returned error: %v", err)
 			}
-			if cfg.Tunnel.Protocol != Protocol(protocol) {
-				t.Fatalf("protocol = %q, want %q", cfg.Tunnel.Protocol, protocol)
+			if cfg.Listens[0].Protocol != Protocol(protocol) {
+				t.Fatalf("protocol = %q, want %q", cfg.Listens[0].Protocol, protocol)
 			}
-			if cfg.Tunnel.HandshakeStepTimeout != 2*time.Second {
-				t.Fatalf("handshake_step_timeout = %v", cfg.Tunnel.HandshakeStepTimeout)
+			if cfg.Listens[0].HandshakeStepTimeout != 2*time.Second {
+				t.Fatalf("handshake_step_timeout = %v", cfg.Listens[0].HandshakeStepTimeout)
 			}
 			if err := cfg.Validate(); err != nil {
 				t.Fatalf("Validate returned error: %v", err)
