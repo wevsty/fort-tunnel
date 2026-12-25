@@ -26,6 +26,7 @@ type ServerOptions struct {
 	Spec                  hashspec.Spec
 	ProtocolTag           string
 	Protocol              string
+	CertificateIdentity   CertificateIdentity
 	HandshakeTotalTimeout time.Duration
 	Logger                *slog.Logger
 }
@@ -36,11 +37,12 @@ type Server struct {
 	spec                  hashspec.Spec
 	protocolTag           string
 	protocol              string
+	certificateIdentity   CertificateIdentity
 	HandshakeTotalTimeout time.Duration
 	logger                *slog.Logger
 
 	mu      sync.Mutex
-	configs map[uint64]*tls.Config
+	configs map[string]*tls.Config
 }
 
 // NewServer 创建认证后的 TLS 升级服务端。
@@ -57,6 +59,9 @@ func NewServer(options ServerOptions) (*Server, error) {
 	if options.Protocol == "" {
 		return nil, fmt.Errorf("protocol is empty")
 	}
+	if err := validateCertificateIdentity(options.CertificateIdentity); err != nil {
+		return nil, err
+	}
 	if options.HandshakeTotalTimeout <= 0 {
 		return nil, fmt.Errorf("handshake total timeout must be positive")
 	}
@@ -69,9 +74,10 @@ func NewServer(options ServerOptions) (*Server, error) {
 		spec:                  options.Spec,
 		protocolTag:           options.ProtocolTag,
 		protocol:              options.Protocol,
+		certificateIdentity:   options.CertificateIdentity,
 		HandshakeTotalTimeout: options.HandshakeTotalTimeout,
 		logger:                options.Logger,
-		configs:               make(map[uint64]*tls.Config),
+		configs:               make(map[string]*tls.Config),
 	}, nil
 }
 
@@ -118,20 +124,21 @@ func (s *Server) Handshake(ctx context.Context, conn net.Conn) (net.Conn, error)
 	return tlsConn, nil
 }
 
-// configFor 按 USER_ID 缓存用户证书与双向认证配置。
+// configFor 按用户身份与主密钥缓存证书与双向认证配置。
 func (s *Server) configFor(user identity.Identity) (*tls.Config, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if config, ok := s.configs[user.UserID]; ok {
+	key := certificateCacheKey(s.certificateIdentity, user)
+	if config, ok := s.configs[key]; ok {
 		return config, nil
 	}
 
-	credentials, err := tlsidentity.Build(s.spec, s.protocolTag, user.Secret, user.UserID)
+	credentials, err := buildCredentials(s.spec, s.protocolTag, s.certificateIdentity, user)
 	if err != nil {
 		return nil, err
 	}
 	config := tlsidentity.ServerConfig(credentials)
-	s.configs[user.UserID] = config
+	s.configs[key] = config
 	return config, nil
 }

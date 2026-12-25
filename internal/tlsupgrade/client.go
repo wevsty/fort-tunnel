@@ -19,6 +19,7 @@ type ClientOptions struct {
 	Spec                  hashspec.Spec
 	ProtocolTag           string
 	Protocol              string
+	CertificateIdentity   CertificateIdentity
 	Identity              identity.Identity
 	HandshakeTotalTimeout time.Duration
 }
@@ -45,15 +46,18 @@ func NewClient(options ClientOptions) (*Client, error) {
 	if options.Protocol == "" {
 		return nil, fmt.Errorf("protocol is empty")
 	}
+	if err := validateCertificateIdentity(options.CertificateIdentity); err != nil {
+		return nil, err
+	}
 	if options.HandshakeTotalTimeout <= 0 {
 		return nil, fmt.Errorf("handshake total timeout must be positive")
 	}
 
-	credentials, err := tlsidentity.Build(
+	credentials, err := buildCredentials(
 		options.Spec,
 		options.ProtocolTag,
-		options.Identity.Secret,
-		options.Identity.UserID,
+		options.CertificateIdentity,
+		options.Identity,
 	)
 	if err != nil {
 		return nil, err

@@ -16,28 +16,29 @@ HASPTLS 设计：
 
 HASPTLS 与 ASPTLS 不同之处在于：
 1. 认证部分由 ASP 更改为 HASP。
-2. TLS 证书派生时 PROTOCOL_TAG = "HASPTLS-v2"
+2. TLS 证书派生时 PROTOCOL_TAG = "HASPTLS-v3"
+3. 证书派生 INFO 使用 USER_NAME 而不是 USER_ID
 
 其他参数细节和实现方式与 ASPTLS 完全相同，请参阅 ASPTLS 文档。
 
 ## 注意事项
-- HASP 握手本身仍使用 "HASP-v2" TAG，只有 TLS 证书派生使用 "HASPTLS-v2" TAG。
-- HASPTLS 在 HASP 失败时不进入 TLS 握手，服务端在 HASP 认证完成后才按 USER_ID 选择证书。
+- HASP 握手本身仍使用 "HASP-v3" TAG，只有 TLS 证书派生使用 "HASPTLS-v3" TAG。
+- HASPTLS 在 HASP 失败时不进入 TLS 握手，服务端在 HASP 认证完成后才按 USER_NAME 选择证书。
 - 证书派生方法虽然与 ASPTLS 完全相同，但由于 PROTOCOL_TAG 不一致，最终生成的证书并不一致。
-- 如协议需要进行任何改变，请注意升级协议标签(PROTOCOL_TAG)（比如 "HASPTLS-v1" -> "HASPTLS-v2"）。
+- 如协议需要进行任何改变，请注意升级协议标签(PROTOCOL_TAG)（比如 "HASPTLS-v2" -> "HASPTLS-v3"）。
 
 ## 证书派生
 
 ```text
-PROTOCOL_TAG = "HASPTLS-v2"
+PROTOCOL_TAG = "HASPTLS-v3"
 IKM          = MAIN_SECRET
 SALT         = PROTOCOL_TAG || "-" || "salt"
-INFO         = PROTOCOL_TAG || "-" || "info" || "-" || USER_ID
+INFO         = PROTOCOL_TAG || "-" || "info" || "-" || USER_NAME
 LEN          = 32 bytes (ed25519.SeedSize)
 
 IDENTITY_KEY = HKDF(hash = hash_algorithm, IKM, SALT, INFO, LEN)
 SEED = IDENTITY_KEY[0:32]
 ```
 
-- `MAIN_SECRET`, `USER_ID`, `hash_algorithm` 有关信息参考 ASP 协议文档。
-- `USER_ID` 请注意为 big-endian uint64 。
+- `MAIN_SECRET`, `USER_NAME`, `hash_algorithm` 有关信息参考 ASP/HASP 协议文档。
+- `USER_NAME` 请注意应为utf-8编码，长度不得为0，长度不得超过255。

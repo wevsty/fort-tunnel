@@ -17,7 +17,7 @@ import (
 	"fort-tunnel/internal/identity"
 )
 
-// TestFrameRoundTrip 检查三类握手消息的固定布局与编解码。
+// TestFrameRoundTrip 检查三类握手消息的布局与编解码。
 func TestFrameRoundTrip(t *testing.T) {
 	spec := testSpec(t)
 	user := testUser(t, spec, "alice", "alice-secret")
@@ -25,11 +25,15 @@ func TestFrameRoundTrip(t *testing.T) {
 	serverSalt := fillSalt(2)
 
 	hello := validHello(spec, user, clientSalt)
-	if len(hello) != 104 {
-		t.Fatalf("HELLO size = %d, want 104", len(hello))
+	if len(hello) != fixedAuthDataSize+1+len(user.Name) {
+		t.Fatalf("HELLO size = %d, want %d", len(hello), fixedAuthDataSize+1+len(user.Name))
 	}
-	decodedHello := decodeHello(hello)
-	if decodedHello.salt != clientSalt || decodedHello.userID != user.UserID || decodedHello.hmac != computeHelloHMAC(spec, user.Secret, clientSalt, user.UserID) {
+	decodedHello, err := readHello(bytes.NewReader(hello))
+	if err != nil {
+		t.Fatalf("readHello returned error: %v", err)
+	}
+	if decodedHello.salt != clientSalt || decodedHello.userName != user.Name ||
+		decodedHello.hmac != computeHelloHMAC(spec, user.Secret, clientSalt, user.Name) {
 		t.Fatal("decoded HELLO mismatch")
 	}
 
@@ -38,7 +42,7 @@ func TestFrameRoundTrip(t *testing.T) {
 		t.Fatalf("CHALLENGE size = %d, want 96", len(challenge))
 	}
 	decodedChallenge := decodeChallenge(challenge)
-	if decodedChallenge.salt != serverSalt || decodedChallenge.hmac != computeChallengeHMAC(spec, user.Secret, clientSalt, serverSalt, user.UserID) {
+	if decodedChallenge.salt != serverSalt || decodedChallenge.hmac != computeChallengeHMAC(spec, user.Secret, clientSalt, serverSalt, user.Name) {
 		t.Fatal("decoded CHALLENGE mismatch")
 	}
 
@@ -46,20 +50,42 @@ func TestFrameRoundTrip(t *testing.T) {
 	if len(response) != 32 {
 		t.Fatalf("RESPONSE size = %d, want 32", len(response))
 	}
-	if response != assembleResponse(computeResponseHMAC(spec, user.Secret, clientSalt, serverSalt, user.UserID)) {
+	if response != assembleResponse(computeResponseHMAC(spec, user.Secret, clientSalt, serverSalt, user.Name)) {
 		t.Fatal("RESPONSE mismatch")
 	}
 }
 
-// TestFixedVectors 使用独立实现生成的固定向量校验 HASP v2 消息与 HMAC。
+// TestReadHelloValidation 检查 HELLO 变长字段的截断与非法用户名处理。
+func TestReadHelloValidation(t *testing.T) {
+	spec := testSpec(t)
+	user := testUser(t, spec, "alice", "alice-secret")
+	valid := validHello(spec, user, fillSalt(1))
+
+	cases := []struct {
+		name string
+		raw  []byte
+	}{
+		{"short fixed", valid[:SaltSize]},
+		{"missing length", valid[:fixedAuthDataSize]},
+		{"zero length", append(append([]byte{}, valid[:fixedAuthDataSize]...), 0)},
+		{"short username", append(append([]byte{}, valid[:fixedAuthDataSize]...), 5, 'a', 'l')},
+		{"invalid utf8", append(append([]byte{}, valid[:fixedAuthDataSize]...), 2, 0xff, 0xfe)},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := readHello(bytes.NewReader(tc.raw)); err == nil {
+				t.Fatal("expected readHello error")
+			}
+		})
+	}
+}
+
+// TestFixedVectors 使用独立实现生成的固定向量校验 HASP v3 消息与 HMAC。
 func TestFixedVectors(t *testing.T) {
 	spec := testSpec(t)
 	user := testUser(t, spec, "alice", "fixed-test-secret")
 	if got := hex.EncodeToString(user.Secret); got != "07e48546899df717b20dbbcf650d67ff5bb0d6a71a27c29c2798e27744dfb4b5" {
 		t.Fatalf("MAIN_SECRET = %s", got)
-	}
-	if user.UserID != 0xd241b9a863edde0b {
-		t.Fatalf("USER_ID = 0x%016x", user.UserID)
 	}
 
 	var clientSalt, serverSalt [SaltSize]byte
@@ -71,13 +97,13 @@ func TestFixedVectors(t *testing.T) {
 	challenge := validChallenge(spec, user, clientSalt, serverSalt)
 	response := validResponse(spec, user, clientSalt, serverSalt)
 
-	if got := hex.EncodeToString(hello[:]); got != "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3fd241b9a863edde0b26c65199ca6995b41825a799d424c0762f9a9fac5683fa897112709350421e58" {
+	if got := hex.EncodeToString(hello); got != "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f4d688193d1459ad454592a62b37c963cc67adbd213a9a08c7236adbee7c812a705616c696365" {
 		t.Fatalf("HANDSHAKE_HELLO = %s", got)
 	}
-	if got := hex.EncodeToString(challenge[:]); got != "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f0322fc45d8b80940d3e3a260e76adc44c1c368c0d36a09ed86d619c2ff5249d1" {
+	if got := hex.EncodeToString(challenge[:]); got != "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f3a4e3772a3c7fb819b0d0963f9000e34762cde2d72f1a39b51e2a319ae679914" {
 		t.Fatalf("HANDSHAKE_CHALLENGE = %s", got)
 	}
-	if got := hex.EncodeToString(response[:]); got != "fc850a284a3670ba603fd72bbf903d6d2ceeaff7307c1e6b60f6aba4ef86cb48" {
+	if got := hex.EncodeToString(response[:]); got != "2ae3d09d75c0da00e1fae154779b96a855b1c57ddfa8fe3fb3abeb48d269e8b3" {
 		t.Fatalf("HANDSHAKE_RESPONSE = %s", got)
 	}
 }
@@ -89,9 +115,9 @@ func TestProtocolTagSeparatesMessageTypes(t *testing.T) {
 	clientSalt := fillSalt(3)
 	serverSalt := fillSalt(4)
 
-	hello := computeHelloHMAC(spec, user.Secret, clientSalt, user.UserID)
-	challenge := computeChallengeHMAC(spec, user.Secret, clientSalt, serverSalt, user.UserID)
-	response := computeResponseHMAC(spec, user.Secret, clientSalt, serverSalt, user.UserID)
+	hello := computeHelloHMAC(spec, user.Secret, clientSalt, user.Name)
+	challenge := computeChallengeHMAC(spec, user.Secret, clientSalt, serverSalt, user.Name)
+	response := computeResponseHMAC(spec, user.Secret, clientSalt, serverSalt, user.Name)
 	if hmac.Equal(hello[:], challenge[:]) || hmac.Equal(hello[:], response[:]) || hmac.Equal(challenge[:], response[:]) {
 		t.Fatal("HASP HMAC outputs for different messages must differ")
 	}
@@ -114,7 +140,7 @@ func TestNewAuthenticatorValidation(t *testing.T) {
 	registry := testRegistry(t, spec)
 	base := AuthenticatorOptions{
 		Hash:                  spec,
-		Registry:              registry,
+		Directory:             registry,
 		Protocol:              "hasp",
 		HandshakeTotalTimeout: time.Second,
 		StepTimeout:           time.Second,
@@ -124,7 +150,7 @@ func TestNewAuthenticatorValidation(t *testing.T) {
 		mutate func(*AuthenticatorOptions)
 	}{
 		{"invalid hash", func(o *AuthenticatorOptions) { o.Hash = hashspec.Spec{} }},
-		{"nil registry", func(o *AuthenticatorOptions) { o.Registry = nil }},
+		{"nil directory", func(o *AuthenticatorOptions) { o.Directory = nil }},
 		{"invalid protocol", func(o *AuthenticatorOptions) { o.Protocol = "asp" }},
 		{"zero handshake total timeout", func(o *AuthenticatorOptions) { o.HandshakeTotalTimeout = 0 }},
 		{"zero step timeout", func(o *AuthenticatorOptions) { o.StepTimeout = 0 }},
@@ -166,7 +192,7 @@ func TestAuthenticatorHandshakeSuccessAndLogs(t *testing.T) {
 	authenticator := newTestAuthenticator(t, spec, registry, logger, bytes.NewReader(serverSalt[:]))
 	conn := &fakeConn{
 		remote:  testAddr("192.0.2.10:1234"),
-		readBuf: append(append([]byte{}, hello[:]...), append(response[:], []byte("data")...)...),
+		readBuf: append(append([]byte{}, hello...), append(response[:], []byte("data")...)...),
 	}
 	upgraded, returned, err := authenticator.HandshakeIdentity(context.Background(), conn)
 	if err != nil {
@@ -182,6 +208,28 @@ func TestAuthenticatorHandshakeSuccessAndLogs(t *testing.T) {
 	}
 }
 
+// TestAuthenticatorLookupDeadline 检查用户目录查询 context 携带握手步骤期限。
+func TestAuthenticatorLookupDeadline(t *testing.T) {
+	spec := testSpec(t)
+	user := testUser(t, spec, "alice", "alice-secret")
+	clientSalt := fillSalt(13)
+	serverSalt := fillSalt(14)
+	hello := validHello(spec, user, clientSalt)
+	response := validResponse(spec, user, clientSalt, serverSalt)
+	directory := &deadlineDirectory{user: user}
+	authenticator := newTestAuthenticator(t, spec, directory, discardLogger(), bytes.NewReader(serverSalt[:]))
+	conn := &fakeConn{readBuf: append(append([]byte{}, hello...), response[:]...)}
+	if _, _, err := authenticator.HandshakeIdentity(context.Background(), conn); err != nil {
+		t.Fatalf("HandshakeIdentity returned error: %v", err)
+	}
+	if !directory.hasDeadline {
+		t.Fatal("lookup context has no deadline")
+	}
+	if remaining := time.Until(directory.deadline); remaining <= 0 || remaining > time.Minute+time.Second {
+		t.Fatalf("lookup deadline remaining = %v", remaining)
+	}
+}
+
 // TestAuthenticatorRejectsInvalidInput 检查未知用户、错误 HMAC、重放结构错误与日志字段。
 func TestAuthenticatorRejectsInvalidInput(t *testing.T) {
 	spec := testSpec(t)
@@ -192,12 +240,14 @@ func TestAuthenticatorRejectsInvalidInput(t *testing.T) {
 	serverSalt := fillSalt(22)
 
 	valid := validHello(spec, user, clientSalt)
-	badHello := valid
-	badHello[HelloSize-1] ^= 0xff
+	badHello := append([]byte{}, valid...)
+	badHello[SaltSize] ^= 0xff
 	unknownHello := validHello(spec, unknown, clientSalt)
 	response := validResponse(spec, user, clientSalt, serverSalt)
 	badResponse := response
 	badResponse[0] ^= 0xff
+	zeroLengthHello := append(append([]byte{}, valid[:fixedAuthDataSize]...), 0)
+	invalidUTF8Hello := append(append([]byte{}, valid[:fixedAuthDataSize]...), 2, 0xff, 0xfe)
 
 	cases := []struct {
 		name   string
@@ -205,10 +255,12 @@ func TestAuthenticatorRejectsInvalidInput(t *testing.T) {
 		reason string
 		random func() io.Reader
 	}{
-		{"unknown user", unknownHello[:], "unknown_user", func() io.Reader { return bytes.NewReader(serverSalt[:]) }},
-		{"bad hello hmac", badHello[:], "bad_hmac", func() io.Reader { return bytes.NewReader(serverSalt[:]) }},
-		{"bad response hmac", append(valid[:], badResponse[:]...), "bad_hmac", func() io.Reader { return bytes.NewReader(serverSalt[:]) }},
+		{"unknown user", unknownHello, "unknown_user", func() io.Reader { return bytes.NewReader(serverSalt[:]) }},
+		{"bad hello hmac", badHello, "bad_hmac", func() io.Reader { return bytes.NewReader(serverSalt[:]) }},
+		{"bad response hmac", append(append([]byte{}, valid...), badResponse[:]...), "bad_hmac", func() io.Reader { return bytes.NewReader(serverSalt[:]) }},
 		{"incomplete hello", []byte("short"), "frame_incomplete", func() io.Reader { return bytes.NewReader(serverSalt[:]) }},
+		{"zero user name length", zeroLengthHello, "invalid_frame", func() io.Reader { return bytes.NewReader(serverSalt[:]) }},
+		{"invalid user name utf8", invalidUTF8Hello, "invalid_frame", func() io.Reader { return bytes.NewReader(serverSalt[:]) }},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -230,7 +282,7 @@ func TestAuthenticatorRejectsInvalidInput(t *testing.T) {
 
 	t.Run("unknown user with dummy hmac", func(t *testing.T) {
 		authenticator := newTestAuthenticator(t, spec, registry, discardLogger(), bytes.NewReader(serverSalt[:]))
-		conn := &fakeConn{readBuf: append([]byte{}, unknownHello[:]...)}
+		conn := &fakeConn{readBuf: append([]byte{}, unknownHello...)}
 		if _, _, err := authenticator.HandshakeIdentity(context.Background(), conn); !errors.Is(err, ErrAuthentication) {
 			t.Fatalf("error = %v", err)
 		}
@@ -238,7 +290,7 @@ func TestAuthenticatorRejectsInvalidInput(t *testing.T) {
 
 	t.Run("server random source failure", func(t *testing.T) {
 		authenticator := newTestAuthenticator(t, spec, registry, discardLogger(), errorReader{err: errors.New("no entropy")})
-		conn := &fakeConn{readBuf: append(append([]byte{}, valid[:]...), response[:]...)}
+		conn := &fakeConn{readBuf: append(append([]byte{}, valid...), response[:]...)}
 		if _, _, err := authenticator.HandshakeIdentity(context.Background(), conn); err == nil ||
 			!strings.Contains(err.Error(), "generate HASP server salt") {
 			t.Fatalf("error = %v", err)
@@ -261,7 +313,7 @@ func TestAuthenticatorRejectsInvalidInput(t *testing.T) {
 
 	t.Run("timeout read response", func(t *testing.T) {
 		authenticator := newTestAuthenticator(t, spec, registry, discardLogger(), bytes.NewReader(serverSalt[:]))
-		conn := &fakeConn{readBuf: append([]byte{}, valid[:]...), readErr: timeoutError{}}
+		conn := &fakeConn{readBuf: append([]byte{}, valid...), readErr: timeoutError{}}
 		_, _, err := authenticator.HandshakeIdentity(context.Background(), conn)
 		if !errors.Is(err, ErrAuthentication) {
 			t.Fatalf("error = %v", err)
@@ -270,10 +322,35 @@ func TestAuthenticatorRejectsInvalidInput(t *testing.T) {
 
 	t.Run("incomplete response", func(t *testing.T) {
 		authenticator := newTestAuthenticator(t, spec, registry, discardLogger(), bytes.NewReader(serverSalt[:]))
-		conn := &fakeConn{readBuf: append([]byte{}, valid[:]...)}
+		conn := &fakeConn{readBuf: append([]byte{}, valid...)}
 		_, _, err := authenticator.HandshakeIdentity(context.Background(), conn)
 		if !errors.Is(err, ErrAuthentication) {
 			t.Fatalf("error = %v", err)
+		}
+	})
+
+	t.Run("directory lookup failure", func(t *testing.T) {
+		lookupErr := errors.New("database unavailable")
+		var output bytes.Buffer
+		authenticator := newTestAuthenticator(t, spec, failingDirectory{err: lookupErr}, slogJSON(&output), bytes.NewReader(serverSalt[:]))
+		conn := &fakeConn{remote: testAddr("192.0.2.20:1"), readBuf: append([]byte{}, valid...)}
+		_, _, err := authenticator.HandshakeIdentity(context.Background(), conn)
+		if !errors.Is(err, ErrAuthentication) || !errors.Is(err, lookupErr) {
+			t.Fatalf("error = %v", err)
+		}
+		record := decodeLastLogRecord(t, output.String())
+		if record["reason"] != "lookup_failed" || record["remote_ip"] != "192.0.2.20" {
+			t.Fatalf("unexpected lookup failure log: %#v", record)
+		}
+	})
+
+	t.Run("directory lookup canceled context", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		authenticator := newTestAuthenticator(t, spec, failingDirectory{err: errors.New("database unavailable")}, discardLogger(), bytes.NewReader(serverSalt[:]))
+		conn := &fakeConn{readBuf: append([]byte{}, valid...)}
+		if _, _, err := authenticator.HandshakeIdentity(ctx, conn); !errors.Is(err, context.Canceled) {
+			t.Fatalf("error = %v, want context.Canceled", err)
 		}
 	})
 
@@ -294,16 +371,16 @@ func TestAuthenticatorDeadlineAndWriteErrors(t *testing.T) {
 	serverSalt := fillSalt(32)
 	hello := validHello(spec, user, clientSalt)
 	response := validResponse(spec, user, clientSalt, serverSalt)
-	transcript := append(append([]byte{}, hello[:]...), response[:]...)
+	transcript := append(append([]byte{}, hello...), response[:]...)
 
 	for _, tc := range []struct {
 		name    string
 		failAt  int
 		readBuf []byte
 	}{
-		{"first deadline", 1, append([]byte{}, hello[:]...)},
-		{"challenge deadline", 2, append([]byte{}, hello[:]...)},
-		{"response deadline", 3, append([]byte{}, hello[:]...)},
+		{"first deadline", 1, append([]byte{}, hello...)},
+		{"challenge deadline", 2, append([]byte{}, hello...)},
+		{"response deadline", 3, append([]byte{}, hello...)},
 		{"clear deadline", 4, transcript},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -324,7 +401,7 @@ func TestAuthenticatorDeadlineAndWriteErrors(t *testing.T) {
 	t.Run("write challenge failure", func(t *testing.T) {
 		var output bytes.Buffer
 		authenticator := newTestAuthenticator(t, spec, registry, slogJSON(&output), bytes.NewReader(serverSalt[:]))
-		conn := &fakeConn{readBuf: append([]byte{}, hello[:]...), writeErrs: []error{errors.New("write failed")}}
+		conn := &fakeConn{readBuf: append([]byte{}, hello...), writeErrs: []error{errors.New("write failed")}}
 		_, _, err := authenticator.HandshakeIdentity(context.Background(), conn)
 		if !errors.Is(err, ErrAuthentication) {
 			t.Fatalf("error = %v", err)
@@ -338,7 +415,7 @@ func TestAuthenticatorDeadlineAndWriteErrors(t *testing.T) {
 	t.Run("write challenge timeout", func(t *testing.T) {
 		var output bytes.Buffer
 		authenticator := newTestAuthenticator(t, spec, registry, slogJSON(&output), bytes.NewReader(serverSalt[:]))
-		conn := &fakeConn{readBuf: append([]byte{}, hello[:]...), writeErrs: []error{timeoutError{}}}
+		conn := &fakeConn{readBuf: append([]byte{}, hello...), writeErrs: []error{timeoutError{}}}
 		_, _, err := authenticator.HandshakeIdentity(context.Background(), conn)
 		if !errors.Is(err, ErrAuthentication) {
 			t.Fatalf("error = %v", err)
@@ -355,11 +432,11 @@ func TestAuthenticatorDeadlineAndWriteErrors(t *testing.T) {
 
 		cases := []*fakeConn{
 			{readErr: errors.New("closed")},
-			{readBuf: append([]byte{}, hello[:]...), writeErrs: []error{errors.New("closed")}},
-			{readBuf: append([]byte{}, hello[:]...), readErr: errors.New("closed")},
+			{readBuf: append([]byte{}, hello...), writeErrs: []error{errors.New("closed")}},
+			{readBuf: append([]byte{}, hello...), readErr: errors.New("closed")},
 		}
 		for _, conn := range cases {
-			authenticator := newTestAuthenticator(t, spec, registry, discardLogger(), bytes.NewReader(serverSalt[:]))
+			authenticator := newTestAuthenticator(t, spec, staticDirectory{user: user}, discardLogger(), bytes.NewReader(serverSalt[:]))
 			if _, _, err := authenticator.HandshakeIdentity(ctx, conn); !errors.Is(err, context.Canceled) {
 				t.Fatalf("error = %v, want context.Canceled", err)
 			}
@@ -443,6 +520,12 @@ func TestDialerValidationAndErrors(t *testing.T) {
 	}{
 		{"invalid hash", func(o *DialerOptions) { o.Hash = hashspec.Spec{} }},
 		{"empty name", func(o *DialerOptions) { o.Identity = identity.Identity{Secret: []byte("x")} }},
+		{"long name", func(o *DialerOptions) {
+			o.Identity = identity.Identity{Name: strings.Repeat("a", MaxUserNameLength+1), Secret: []byte("x")}
+		}},
+		{"invalid utf8 name", func(o *DialerOptions) {
+			o.Identity = identity.Identity{Name: string([]byte{0xff}), Secret: []byte("x")}
+		}},
 		{"empty secret", func(o *DialerOptions) { o.Identity = identity.Identity{Name: "alice"} }},
 		{"zero handshake total timeout", func(o *DialerOptions) { o.HandshakeTotalTimeout = 0 }},
 		{"zero step timeout", func(o *DialerOptions) { o.StepTimeout = 0 }},
@@ -653,7 +736,7 @@ func TestHASPProtocolFailurePathsNotRateLimited(t *testing.T) {
 	authenticator := newTestAuthenticator(t, spec, registry, slogJSON(&output), bytes.NewReader(serverSalt[:]))
 	const attempts = 5
 	for i := 0; i < attempts; i++ {
-		conn := &fakeConn{readBuf: append([]byte{}, badHello[:]...)}
+		conn := &fakeConn{readBuf: append([]byte{}, badHello...)}
 		_, _, err := authenticator.HandshakeIdentity(context.Background(), conn)
 		if !errors.Is(err, ErrAuthentication) {
 			t.Fatalf("attempt %d error = %v", i, err)
@@ -676,12 +759,12 @@ func TestAuthFailureReasonIncludesValidUserBadMAC(t *testing.T) {
 	user := testUser(t, spec, "alice", "alice-secret")
 	registry := testRegistry(t, spec)
 	hello := validHello(spec, user, fillSalt(61))
-	hello[HelloSize-1] ^= 0xff
+	hello[SaltSize] ^= 0xff
 
 	serverSalt := fillSalt(62)
 	var output bytes.Buffer
 	authenticator := newTestAuthenticator(t, spec, registry, slogJSON(&output), bytes.NewReader(serverSalt[:]))
-	conn := &fakeConn{remote: testAddr("192.0.2.99:1"), readBuf: append([]byte{}, hello[:]...)}
+	conn := &fakeConn{remote: testAddr("192.0.2.99:1"), readBuf: append([]byte{}, hello...)}
 	_, _, err := authenticator.HandshakeIdentity(context.Background(), conn)
 	if !errors.Is(err, ErrAuthentication) {
 		t.Fatalf("error = %v", err)

@@ -20,7 +20,9 @@ const (
 	// 认证失败原因，作为 fail2ban 日志的稳定字段输出。
 	reasonFrameIncomplete = "frame_incomplete"
 	reasonFrameTimeout    = "frame_timeout"
+	reasonInvalidFrame    = "invalid_frame"
 	reasonUnknownUser     = "unknown_user"
+	reasonLookupFailed    = "lookup_failed"
 	reasonBadHMAC         = "bad_hmac"
 	reasonWriteFailed     = "write_failed"
 )
@@ -28,10 +30,15 @@ const (
 // ErrAuthentication 表示 HASP 认证失败。
 var ErrAuthentication = errors.New("authentication failed")
 
+// UserDirectory 按 USER_NAME 查询用户身份，便于后续替换为数据库等动态用户源。
+type UserDirectory interface {
+	LookupByName(ctx context.Context, userName string) (identity.Identity, bool, error)
+}
+
 // AuthenticatorOptions 配置服务端 HASP 认证器。
 type AuthenticatorOptions struct {
 	Hash                  hashspec.Spec
-	Registry              *identity.Registry
+	Directory             UserDirectory
 	Protocol              string
 	HandshakeTotalTimeout time.Duration
 	StepTimeout           time.Duration
@@ -42,7 +49,7 @@ type AuthenticatorOptions struct {
 // Authenticator 实现服务端 HASP 认证，并满足 tunnel.ConnHandshaker。
 type Authenticator struct {
 	hash                  hashspec.Spec
-	registry              *identity.Registry
+	directory             UserDirectory
 	protocol              string
 	HandshakeTotalTimeout time.Duration
 	stepTimeout           time.Duration
@@ -57,8 +64,8 @@ func NewAuthenticator(options AuthenticatorOptions) (*Authenticator, error) {
 	if !options.Hash.Valid() {
 		return nil, fmt.Errorf("invalid hash spec")
 	}
-	if options.Registry == nil {
-		return nil, fmt.Errorf("user registry is nil")
+	if options.Directory == nil {
+		return nil, fmt.Errorf("user directory is nil")
 	}
 	switch options.Protocol {
 	case "hasp", "hasptls":
@@ -80,7 +87,7 @@ func NewAuthenticator(options AuthenticatorOptions) (*Authenticator, error) {
 
 	return &Authenticator{
 		hash:                  options.Hash,
-		registry:              options.Registry,
+		directory:             options.Directory,
 		protocol:              options.Protocol,
 		HandshakeTotalTimeout: options.HandshakeTotalTimeout,
 		stepTimeout:           options.StepTimeout,
@@ -112,8 +119,8 @@ func (a *Authenticator) HandshakeIdentity(ctx context.Context, conn net.Conn) (n
 		return nil, identity.Identity{}, fmt.Errorf("set HASP auth deadline: %w", err)
 	}
 
-	var rawHello [HelloSize]byte
-	if _, err := io.ReadFull(conn, rawHello[:]); err != nil {
+	hello, err := readHello(conn)
+	if err != nil {
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return nil, identity.Identity{}, ctxErr
 		}
@@ -121,19 +128,30 @@ func (a *Authenticator) HandshakeIdentity(ctx context.Context, conn net.Conn) (n
 		if netutil.IsTimeout(err) {
 			reason = reasonFrameTimeout
 		}
+		if errors.Is(err, errInvalidHello) {
+			reason = reasonInvalidFrame
+		}
 		a.logFailure(ctx, conn, reason)
 		return nil, identity.Identity{}, fmt.Errorf("%w: %s", ErrAuthentication, reason)
 	}
 
-	hello := decodeHello(rawHello)
-	user, ok := a.registry.Lookup(hello.userID)
+	lookupCtx, cancelLookup := context.WithDeadline(ctx, stepDeadline(overall, a.stepTimeout))
+	user, ok, err := a.directory.LookupByName(lookupCtx, hello.userName)
+	cancelLookup()
+	if err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return nil, identity.Identity{}, ctxErr
+		}
+		a.logFailure(ctx, conn, reasonLookupFailed)
+		return nil, identity.Identity{}, fmt.Errorf("%w: %s: %w", ErrAuthentication, reasonLookupFailed, err)
+	}
 
 	// 未知用户也使用 dummySecret 执行同样的 HMAC 与比较，避免通过响应时间枚举用户名。
 	secret := user.Secret
 	if !ok {
 		secret = a.dummySecret
 	}
-	expectedHello := computeHelloHMAC(a.hash, secret, hello.salt, hello.userID)
+	expectedHello := computeHelloHMAC(a.hash, secret, hello.salt, hello.userName)
 	helloOK := hmac.Equal(expectedHello[:], hello.hmac[:])
 
 	if !ok {
@@ -152,7 +170,7 @@ func (a *Authenticator) HandshakeIdentity(ctx context.Context, conn net.Conn) (n
 
 	challenge := assembleChallenge(
 		serverSalt,
-		computeChallengeHMAC(a.hash, user.Secret, hello.salt, serverSalt, hello.userID),
+		computeChallengeHMAC(a.hash, user.Secret, hello.salt, serverSalt, hello.userName),
 	)
 	if err := conn.SetDeadline(stepDeadline(overall, a.stepTimeout)); err != nil {
 		return nil, identity.Identity{}, fmt.Errorf("set HASP auth deadline: %w", err)
@@ -185,7 +203,7 @@ func (a *Authenticator) HandshakeIdentity(ctx context.Context, conn net.Conn) (n
 		return nil, identity.Identity{}, fmt.Errorf("%w: %s", ErrAuthentication, reason)
 	}
 
-	expectedResponse := computeResponseHMAC(a.hash, user.Secret, hello.salt, serverSalt, hello.userID)
+	expectedResponse := computeResponseHMAC(a.hash, user.Secret, hello.salt, serverSalt, hello.userName)
 	if !hmac.Equal(expectedResponse[:], rawResponse[:]) {
 		a.logFailure(ctx, conn, reasonBadHMAC)
 		return nil, identity.Identity{}, fmt.Errorf("%w: %s", ErrAuthentication, reasonBadHMAC)

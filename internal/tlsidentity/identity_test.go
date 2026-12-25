@@ -45,7 +45,7 @@ func TestBuildDeterministic(t *testing.T) {
 	}
 
 	// 不同协议标签或不同 USER_ID 必须派生出不同证书。
-	otherTag, err := Build(spec, "HASPTLS-v2", mainSecret, 42)
+	otherTag, err := Build(spec, "HASPTLS-v3", mainSecret, 42)
 	if err != nil {
 		t.Fatalf("Build with other tag returned error: %v", err)
 	}
@@ -58,6 +58,38 @@ func TestBuildDeterministic(t *testing.T) {
 	}
 	if bytes.Equal(first.Certificate.Certificate[0], otherUser.Certificate.Certificate[0]) {
 		t.Fatal("different USER_ID values must derive different certificates")
+	}
+}
+
+// TestBuildWithUserName 检查按 USER_NAME 派生证书的确定性与隔离性。
+func TestBuildWithUserName(t *testing.T) {
+	spec := testSpec(t)
+	mainSecret := []byte("alice-main-secret")
+
+	first, err := BuildWithUserName(spec, "HASPTLS-v3", mainSecret, "alice")
+	if err != nil {
+		t.Fatalf("first BuildWithUserName returned error: %v", err)
+	}
+	second, err := BuildWithUserName(spec, "HASPTLS-v3", mainSecret, "alice")
+	if err != nil {
+		t.Fatalf("second BuildWithUserName returned error: %v", err)
+	}
+	if !bytes.Equal(first.Certificate.Certificate[0], second.Certificate.Certificate[0]) {
+		t.Fatal("derived certificates differ between two derivations")
+	}
+	otherUser, err := BuildWithUserName(spec, "HASPTLS-v3", mainSecret, "bob")
+	if err != nil {
+		t.Fatalf("BuildWithUserName with other user returned error: %v", err)
+	}
+	if bytes.Equal(first.Certificate.Certificate[0], otherUser.Certificate.Certificate[0]) {
+		t.Fatal("different USER_NAME values must derive different certificates")
+	}
+	otherTag, err := BuildWithUserName(spec, "HASPTLS-v4", mainSecret, "alice")
+	if err != nil {
+		t.Fatalf("BuildWithUserName with other tag returned error: %v", err)
+	}
+	if bytes.Equal(first.Certificate.Certificate[0], otherTag.Certificate.Certificate[0]) {
+		t.Fatal("different protocol tags must derive different certificates")
 	}
 }
 
@@ -95,7 +127,7 @@ func TestBuildTemplate(t *testing.T) {
 	}
 }
 
-// TestBuildRejectsInvalidInput 检查非法哈希、空标签与空 secret。
+// TestBuildRejectsInvalidInput 检查非法哈希、空标签、空 secret 与非法用户名。
 func TestBuildRejectsInvalidInput(t *testing.T) {
 	spec := testSpec(t)
 	if _, err := Build(hashspec.Spec{}, "ASPTLS-v2", []byte("secret"), 1); err == nil {
@@ -105,6 +137,24 @@ func TestBuildRejectsInvalidInput(t *testing.T) {
 		t.Fatal("expected empty protocol tag error")
 	}
 	if _, err := Build(spec, "ASPTLS-v2", nil, 1); err == nil {
+		t.Fatal("expected empty secret error")
+	}
+	if _, err := BuildWithUserName(spec, "HASPTLS-v3", []byte("secret"), ""); err == nil {
+		t.Fatal("expected empty user name error")
+	}
+	if _, err := BuildWithUserName(spec, "HASPTLS-v3", []byte("secret"), strings.Repeat("a", maxUserNameLength+1)); err == nil {
+		t.Fatal("expected long user name error")
+	}
+	if _, err := BuildWithUserName(spec, "HASPTLS-v3", []byte("secret"), string([]byte{0xff})); err == nil {
+		t.Fatal("expected invalid utf8 user name error")
+	}
+	if _, err := BuildWithUserName(hashspec.Spec{}, "HASPTLS-v3", []byte("secret"), "alice"); err == nil {
+		t.Fatal("expected invalid hash spec error")
+	}
+	if _, err := BuildWithUserName(spec, "", []byte("secret"), "alice"); err == nil {
+		t.Fatal("expected empty protocol tag error")
+	}
+	if _, err := BuildWithUserName(spec, "HASPTLS-v3", nil, "alice"); err == nil {
 		t.Fatal("expected empty secret error")
 	}
 }

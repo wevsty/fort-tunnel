@@ -516,7 +516,7 @@ func buildHASPAuthenticator(listener *config.ListenerConfig, spec hashspec.Spec,
 	}
 	return hasp.NewAuthenticator(hasp.AuthenticatorOptions{
 		Hash:                  spec,
-		Registry:              registry,
+		Directory:             registry,
 		Protocol:              protocol,
 		HandshakeTotalTimeout: listener.HandshakeTotalTimeout,
 		StepTimeout:           listener.HandshakeStepTimeout,

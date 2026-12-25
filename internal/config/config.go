@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"fort-tunnel/internal/access"
 	"fort-tunnel/internal/asp"
@@ -674,6 +675,11 @@ func validateListenerConfig(listener *ListenerConfig) error {
 		if listener.Protocol == ProtocolTLS && (listener.TLS.CertFile == "" || listener.TLS.KeyFile == "") {
 			return fmt.Errorf("server protocol %q requires tls.cert_file and tls.key_file", listener.Protocol)
 		}
+		if protocolUsesHASPUserName(listener.Protocol) {
+			if err := validateHASPUserNames(listener.Users); err != nil {
+				return err
+			}
+		}
 	case ModeClient:
 		switch listener.Protocol {
 		case ProtocolTCP, ProtocolASP, ProtocolASPTLS, ProtocolHASP, ProtocolHASPTLS, ProtocolTLS:
@@ -696,6 +702,11 @@ func validateListenerConfig(listener *ListenerConfig) error {
 			// 两个开关语义冲突：一个要求验链，一个要求完全跳过 PKI。
 			if listener.TLS.SkipServerNameVerify && listener.TLS.InsecureSkipVerify {
 				return fmt.Errorf("tls.skip_server_name_verify conflicts with tls.insecure_skip_verify")
+			}
+		}
+		if protocolUsesHASPUserName(listener.Protocol) {
+			if err := validateHASPUserNames(listener.Users); err != nil {
+				return err
 			}
 		}
 	default:
@@ -783,6 +794,21 @@ func protocolRequiresUsers(protocol Protocol) bool {
 // protocolUsesReplayCache 报告协议是否使用时间戳重放缓存。
 func protocolUsesReplayCache(protocol Protocol) bool {
 	return protocol == ProtocolASP || protocol == ProtocolASPTLS
+}
+
+// protocolUsesHASPUserName 报告协议是否在握手中传输 USER_NAME。
+func protocolUsesHASPUserName(protocol Protocol) bool {
+	return protocol == ProtocolHASP || protocol == ProtocolHASPTLS
+}
+
+// validateHASPUserNames 校验 HASP/HASPTLS 用户名符合长度与 UTF-8 要求。
+func validateHASPUserNames(users []auth.User) error {
+	for _, user := range users {
+		if len(user.Name) == 0 || len(user.Name) > 255 || !utf8.ValidString(user.Name) {
+			return fmt.Errorf("user name for hasp/hasptls must be 1..255 bytes of valid UTF-8")
+		}
+	}
+	return nil
 }
 
 // validateAllowedTimeOffset 校验 allowed_time_offset 的秒数范围。

@@ -49,7 +49,7 @@ func TestServerAndClientValidation(t *testing.T) {
 	}
 	authenticator, err := hasp.NewAuthenticator(hasp.AuthenticatorOptions{
 		Hash:                  spec,
-		Registry:              registry,
+		Directory:             registry,
 		Protocol:              "hasptls",
 		HandshakeTotalTimeout: time.Second,
 		StepTimeout:           time.Second,
@@ -138,7 +138,7 @@ func TestHASPTLSEndToEnd(t *testing.T) {
 	logger := discardLogger()
 	authenticator, err := hasp.NewAuthenticator(hasp.AuthenticatorOptions{
 		Hash:                  spec,
-		Registry:              registry,
+		Directory:             registry,
 		Protocol:              "hasptls",
 		HandshakeTotalTimeout: 2 * time.Second,
 		StepTimeout:           time.Second,
@@ -218,7 +218,7 @@ func TestHASPTLSEndToEnd(t *testing.T) {
 	}
 	defer conn.Close()
 	_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
-	message := []byte("hello over hasptls v2")
+	message := []byte("hello over hasptls v3")
 	if _, err := conn.Write(message); err != nil {
 		t.Fatalf("write message: %v", err)
 	}
@@ -235,7 +235,7 @@ func TestHASPTLSEndToEnd(t *testing.T) {
 	cancelServer()
 	waitServe(t, serverDone)
 
-	if ProtocolTag != "HASPTLS-v2" {
+	if ProtocolTag != "HASPTLS-v3" {
 		t.Fatalf("ProtocolTag = %q", ProtocolTag)
 	}
 }

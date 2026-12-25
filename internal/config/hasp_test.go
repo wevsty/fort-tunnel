@@ -83,6 +83,43 @@ listen:
 	}
 }
 
+// TestHASPUserNameValidation 检查 HASP/HASPTLS 拒绝超长和非法 UTF-8 用户名。
+func TestHASPUserNameValidation(t *testing.T) {
+	longName := strings.Repeat("a", 256)
+	for _, protocol := range []string{"hasp", "hasptls"} {
+		for _, mode := range []string{"server", "client"} {
+			t.Run(mode+" "+protocol, func(t *testing.T) {
+				base := `
+listen:
+  mode: ` + mode + `
+  listen: "127.0.0.1:2200"
+  connect: "127.0.0.1:22"
+  protocol: "` + protocol + `"
+  users:
+    - "alice:secret1"
+`
+				cfg, err := Load(writeConfig(t, base))
+				if err != nil {
+					t.Fatalf("Load returned error: %v", err)
+				}
+				cfg.Listens[0].Users[0].Name = longName
+				if err := cfg.Validate(); err == nil {
+					t.Fatal("expected long user name error")
+				}
+
+				cfg, err = Load(writeConfig(t, base))
+				if err != nil {
+					t.Fatalf("Load returned error: %v", err)
+				}
+				cfg.Listens[0].Users[0].Name = string([]byte{0xff})
+				if err := cfg.Validate(); err == nil {
+					t.Fatal("expected invalid utf8 user name error")
+				}
+			})
+		}
+	}
+}
+
 // TestParseProtocolHASP 检查协议名大小写和空白归一化。
 func TestParseProtocolHASP(t *testing.T) {
 	for _, value := range []string{"HASP", " hasptls "} {

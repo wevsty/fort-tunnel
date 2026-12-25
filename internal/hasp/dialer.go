@@ -40,7 +40,10 @@ func NewDialer(options DialerOptions) (*Dialer, error) {
 	if !options.Hash.Valid() {
 		return nil, fmt.Errorf("invalid hash spec")
 	}
-	if options.Identity.Name == "" || len(options.Identity.Secret) == 0 {
+	if err := validateUserName(options.Identity.Name); err != nil {
+		return nil, fmt.Errorf("invalid identity: %w", err)
+	}
+	if len(options.Identity.Secret) == 0 {
 		return nil, fmt.Errorf("invalid identity")
 	}
 	if options.HandshakeTotalTimeout <= 0 {
@@ -97,9 +100,9 @@ func (d *Dialer) authenticate(ctx context.Context, conn net.Conn) error {
 		return fmt.Errorf("generate HASP client salt: %w", err)
 	}
 
-	helloMAC := computeHelloHMAC(d.hash, d.identity.Secret, clientSalt, d.identity.UserID)
-	hello := assembleHello(clientSalt, d.identity.UserID, helloMAC)
-	if err := netutil.WriteFull(conn, hello[:]); err != nil {
+	helloMAC := computeHelloHMAC(d.hash, d.identity.Secret, clientSalt, d.identity.Name)
+	hello := assembleHello(clientSalt, d.identity.Name, helloMAC)
+	if err := netutil.WriteFull(conn, hello); err != nil {
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return ctxErr
 		}
@@ -123,7 +126,7 @@ func (d *Dialer) authenticate(ctx context.Context, conn net.Conn) error {
 		d.identity.Secret,
 		clientSalt,
 		serverChallenge.salt,
-		d.identity.UserID,
+		d.identity.Name,
 	)
 	if !hmac.Equal(expectedChallenge[:], serverChallenge.hmac[:]) {
 		return fmt.Errorf("%w: server challenge hmac mismatch", ErrAuthentication)
@@ -134,7 +137,7 @@ func (d *Dialer) authenticate(ctx context.Context, conn net.Conn) error {
 		d.identity.Secret,
 		clientSalt,
 		serverChallenge.salt,
-		d.identity.UserID,
+		d.identity.Name,
 	)
 	response := assembleResponse(responseMAC)
 

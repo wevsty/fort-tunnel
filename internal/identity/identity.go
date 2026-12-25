@@ -1,6 +1,7 @@
 package identity
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/rand"
 	"encoding/binary"
@@ -68,9 +69,10 @@ func deriveUserID(spec hashspec.Spec, mainSecret []byte, userName string) uint64
 	return binary.BigEndian.Uint64(sum[:userIDSize])
 }
 
-// Registry 是服务端 USER_ID -> Identity 映射。
+// Registry 是服务端用户身份映射，支持按 USER_ID 和 USER_NAME 查询。
 type Registry struct {
-	byID map[uint64]Identity
+	byID   map[uint64]Identity
+	byName map[string]Identity
 }
 
 // NewRegistry 派生全部用户身份，并拒绝重名和 USER_ID 冲突。
@@ -89,9 +91,9 @@ func NewRegistry(spec hashspec.Spec, users []auth.User) (*Registry, error) {
 // newRegistry 从已派生身份构造注册表，便于测试注入冲突数据。
 func newRegistry(identities []Identity) (*Registry, error) {
 	byID := make(map[uint64]Identity, len(identities))
-	names := make(map[string]struct{}, len(identities))
+	byName := make(map[string]Identity, len(identities))
 	for _, identity := range identities {
-		if _, exists := names[identity.Name]; exists {
+		if _, exists := byName[identity.Name]; exists {
 			return nil, fmt.Errorf("duplicate user name %q", identity.Name)
 		}
 		if existing, exists := byID[identity.UserID]; exists {
@@ -100,10 +102,10 @@ func newRegistry(identities []Identity) (*Registry, error) {
 				existing.Name, identity.Name,
 			)
 		}
-		names[identity.Name] = struct{}{}
+		byName[identity.Name] = identity
 		byID[identity.UserID] = identity
 	}
-	return &Registry{byID: byID}, nil
+	return &Registry{byID: byID, byName: byName}, nil
 }
 
 // Lookup 按 USER_ID 查找用户身份。
@@ -113,6 +115,18 @@ func (r *Registry) Lookup(userID uint64) (Identity, bool) {
 	}
 	identity, ok := r.byID[userID]
 	return identity, ok
+}
+
+// LookupByName 按 USER_NAME 查找用户身份，便于 HASP 等服务端按用户名认证。
+func (r *Registry) LookupByName(ctx context.Context, userName string) (Identity, bool, error) {
+	if err := ctx.Err(); err != nil {
+		return Identity{}, false, err
+	}
+	if r == nil {
+		return Identity{}, false, nil
+	}
+	identity, ok := r.byName[userName]
+	return identity, ok, nil
 }
 
 // NewDummySecret 生成与所选哈希输出等长的随机 dummy 密钥。

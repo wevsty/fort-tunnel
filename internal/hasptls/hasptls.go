@@ -15,8 +15,8 @@ import (
 	"fort-tunnel/internal/tunnel"
 )
 
-// ProtocolTag 是 HASPTLS v2 证书派生的域分离标签。
-const ProtocolTag = "HASPTLS-v2"
+// ProtocolTag 是 HASPTLS v3 证书派生的域分离标签。
+const ProtocolTag = "HASPTLS-v3"
 
 // protocolName 是日志和错误信息中使用的协议名。
 const protocolName = "hasptls"
@@ -44,6 +44,7 @@ func NewServer(options ServerOptions) (*Server, error) {
 		Spec:                  options.Spec,
 		ProtocolTag:           ProtocolTag,
 		Protocol:              protocolName,
+		CertificateIdentity:   tlsupgrade.CertificateIdentityUserName,
 		HandshakeTotalTimeout: options.HandshakeTotalTimeout,
 		Logger:                options.Logger,
 	})
@@ -78,6 +79,7 @@ func NewClient(options ClientOptions) (*Client, error) {
 		Spec:                  options.Spec,
 		ProtocolTag:           ProtocolTag,
 		Protocol:              protocolName,
+		CertificateIdentity:   tlsupgrade.CertificateIdentityUserName,
 		Identity:              options.Identity,
 		HandshakeTotalTimeout: options.HandshakeTotalTimeout,
 	})

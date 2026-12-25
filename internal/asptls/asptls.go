@@ -44,6 +44,7 @@ func NewServer(options ServerOptions) (*Server, error) {
 		Spec:                  options.Spec,
 		ProtocolTag:           ProtocolTag,
 		Protocol:              protocolName,
+		CertificateIdentity:   tlsupgrade.CertificateIdentityUserID,
 		HandshakeTotalTimeout: options.HandshakeTotalTimeout,
 		Logger:                options.Logger,
 	})
@@ -78,6 +79,7 @@ func NewClient(options ClientOptions) (*Client, error) {
 		Spec:                  options.Spec,
 		ProtocolTag:           ProtocolTag,
 		Protocol:              protocolName,
+		CertificateIdentity:   tlsupgrade.CertificateIdentityUserID,
 		Identity:              options.Identity,
 		HandshakeTotalTimeout: options.HandshakeTotalTimeout,
 	})

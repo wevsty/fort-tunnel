@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"math/big"
 	"time"
+	"unicode/utf8"
 
 	"fort-tunnel/internal/hashspec"
 )
@@ -22,6 +23,8 @@ const (
 	identityServerName = "tunnel.local"
 	// identitySerialNumber 是协议固定的证书序列号。
 	identitySerialNumber = 1
+	// maxUserNameLength 是 HASP/HASPTLS 允许的最大 USER_NAME 字节长度。
+	maxUserNameLength = 255
 )
 
 var (
@@ -40,6 +43,35 @@ type Credentials struct {
 // Build 按协议标签从 MAIN_SECRET 与 USER_ID 确定性派生 Ed25519 证书。
 // 两端对同一用户、同一标签会得到逐字节相同的 DER。
 func Build(spec hashspec.Spec, protocolTag string, mainSecret []byte, userID uint64) (*Credentials, error) {
+	subject := make([]byte, 8)
+	binary.BigEndian.PutUint64(subject, userID)
+	return build(spec, protocolTag, mainSecret, subject)
+}
+
+// BuildWithUserName 按协议标签从 MAIN_SECRET 与 USER_NAME 确定性派生 Ed25519 证书。
+func BuildWithUserName(spec hashspec.Spec, protocolTag string, mainSecret []byte, userName string) (*Credentials, error) {
+	if err := validateUserName(userName); err != nil {
+		return nil, err
+	}
+	return build(spec, protocolTag, mainSecret, []byte(userName))
+}
+
+// validateUserName 检查 USER_NAME 是否满足协议的长度和 UTF-8 要求。
+func validateUserName(userName string) error {
+	if userName == "" {
+		return fmt.Errorf("user name is empty")
+	}
+	if len(userName) > maxUserNameLength {
+		return fmt.Errorf("user name must not exceed %d bytes", maxUserNameLength)
+	}
+	if !utf8.ValidString(userName) {
+		return fmt.Errorf("user name is not valid UTF-8")
+	}
+	return nil
+}
+
+// build 使用给定的身份输入派生证书。
+func build(spec hashspec.Spec, protocolTag string, mainSecret, subject []byte) (*Credentials, error) {
 	if !spec.Valid() {
 		return nil, fmt.Errorf("invalid hash spec")
 	}
@@ -51,10 +83,10 @@ func Build(spec hashspec.Spec, protocolTag string, mainSecret []byte, userID uin
 	}
 
 	salt := []byte(protocolTag + "-salt")
-	info := make([]byte, 0, len(protocolTag)+len("-info-")+8)
+	info := make([]byte, 0, len(protocolTag)+len("-info-")+len(subject))
 	info = append(info, protocolTag...)
 	info = append(info, "-info-"...)
-	info = binary.BigEndian.AppendUint64(info, userID)
+	info = append(info, subject...)
 
 	// 固定派生 32 字节，参数均已校验，hkdf.Key 不会返回错误。
 	seed, _ := hkdf.Key(spec.New, mainSecret, salt, string(info), ed25519.SeedSize)

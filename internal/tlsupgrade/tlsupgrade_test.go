@@ -1,6 +1,7 @@
 package tlsupgrade
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"errors"
@@ -31,6 +32,7 @@ func newTestServer(t *testing.T, spec hashspec.Spec, user identity.Identity, log
 		Spec:                  spec,
 		ProtocolTag:           "ASPTLS-v2",
 		Protocol:              "asptls",
+		CertificateIdentity:   CertificateIdentityUserID,
 		HandshakeTotalTimeout: 2 * time.Second,
 		Logger:                logger,
 	})
@@ -51,6 +53,7 @@ func TestNewServerValidation(t *testing.T) {
 		Spec:                  spec,
 		ProtocolTag:           "ASPTLS-v2",
 		Protocol:              "asptls",
+		CertificateIdentity:   CertificateIdentityUserID,
 		HandshakeTotalTimeout: time.Second,
 	}
 
@@ -62,6 +65,7 @@ func TestNewServerValidation(t *testing.T) {
 		{"invalid spec", func(o *ServerOptions) { o.Spec = hashspec.Spec{} }},
 		{"empty tag", func(o *ServerOptions) { o.ProtocolTag = "" }},
 		{"empty protocol", func(o *ServerOptions) { o.Protocol = "" }},
+		{"invalid certificate identity", func(o *ServerOptions) { o.CertificateIdentity = CertificateIdentity("bad") }},
 		{"zero timeout", func(o *ServerOptions) { o.HandshakeTotalTimeout = 0 }},
 	}
 	for _, tc := range cases {
@@ -141,11 +145,76 @@ func TestServerConfigForDerivationError(t *testing.T) {
 	spec := testSpec(t)
 	user := testIdentity(t, spec)
 	broken := &Server{
-		spec:    hashspec.Spec{},
-		configs: make(map[uint64]*tls.Config),
+		spec:                hashspec.Spec{},
+		configs:             make(map[string]*tls.Config),
+		certificateIdentity: CertificateIdentityUserID,
 	}
 	if _, err := broken.configFor(user); err == nil {
 		t.Fatal("expected credential derivation error")
+	}
+}
+
+// TestServerConfigForUserNameIdentity 检查按 USER_NAME 派生证书、缓存及密钥轮换隔离。
+func TestServerConfigForUserNameIdentity(t *testing.T) {
+	spec := testSpec(t)
+	user := testIdentity(t, spec)
+	server, err := NewServer(ServerOptions{
+		Authenticator:         funcAuthenticator(func(_ context.Context, conn net.Conn) (net.Conn, identity.Identity, error) { return conn, user, nil }),
+		Spec:                  spec,
+		ProtocolTag:           "HASPTLS-v3",
+		Protocol:              "hasptls",
+		CertificateIdentity:   CertificateIdentityUserName,
+		HandshakeTotalTimeout: time.Second,
+		Logger:                discardLogger(),
+	})
+	if err != nil {
+		t.Fatalf("NewServer returned error: %v", err)
+	}
+	first, err := server.configFor(user)
+	if err != nil {
+		t.Fatalf("configFor returned error: %v", err)
+	}
+	second, err := server.configFor(user)
+	if err != nil {
+		t.Fatalf("configFor second call returned error: %v", err)
+	}
+	if first != second {
+		t.Fatal("expected cached TLS config")
+	}
+	credentials, err := tlsidentity.BuildWithUserName(spec, "HASPTLS-v3", user.Secret, user.Name)
+	if err != nil {
+		t.Fatalf("tlsidentity.BuildWithUserName returned error: %v", err)
+	}
+	if len(first.Certificates) != 1 || len(first.Certificates[0].Certificate) != 1 ||
+		len(credentials.Certificate.Certificate) != 1 {
+		t.Fatal("unexpected certificate chain")
+	}
+	if !bytes.Equal(first.Certificates[0].Certificate[0], credentials.Certificate.Certificate[0]) {
+		t.Fatal("server config certificate does not match USER_NAME derivation")
+	}
+
+	rotated := user
+	rotated.Secret = []byte("rotated-main-secret")
+	third, err := server.configFor(rotated)
+	if err != nil {
+		t.Fatalf("configFor rotated returned error: %v", err)
+	}
+	if third == first {
+		t.Fatal("rotated secret must not reuse cached TLS config")
+	}
+}
+
+// TestBuildCredentialsErrors 检查证书身份字段与派生错误分支。
+func TestBuildCredentialsErrors(t *testing.T) {
+	spec := testSpec(t)
+	user := testIdentity(t, spec)
+	if _, err := buildCredentials(spec, "HASPTLS-v3", CertificateIdentity("bad"), user); err == nil {
+		t.Fatal("expected invalid certificate identity error")
+	}
+	invalidUser := user
+	invalidUser.Name = ""
+	if _, err := buildCredentials(spec, "HASPTLS-v3", CertificateIdentityUserName, invalidUser); err == nil {
+		t.Fatal("expected invalid user name error")
 	}
 }
 
@@ -161,6 +230,7 @@ func TestServerHandshakeErrors(t *testing.T) {
 				return nil, identity.Identity{}, authErr
 			}),
 			Spec: spec, ProtocolTag: "ASPTLS-v2", Protocol: "asptls",
+			CertificateIdentity:   CertificateIdentityUserID,
 			HandshakeTotalTimeout: time.Second, Logger: discardLogger(),
 		})
 		if err != nil {
@@ -186,7 +256,8 @@ func TestServerHandshakeErrors(t *testing.T) {
 			protocol:              "asptls",
 			HandshakeTotalTimeout: time.Second,
 			logger:                discardLogger(),
-			configs:               make(map[uint64]*tls.Config),
+			configs:               make(map[string]*tls.Config),
+			certificateIdentity:   CertificateIdentityUserID,
 		}
 		if _, err := broken.Handshake(context.Background(), serverConn); err == nil {
 			t.Fatal("expected config derivation error")
@@ -199,6 +270,7 @@ func TestServerHandshakeErrors(t *testing.T) {
 				return conn, user, nil
 			}),
 			Spec: spec, ProtocolTag: "ASPTLS-v2", Protocol: "asptls",
+			CertificateIdentity:   CertificateIdentityUserID,
 			HandshakeTotalTimeout: time.Second, Logger: discardLogger(),
 		})
 		if err != nil {
@@ -281,6 +353,7 @@ func TestNewClientValidation(t *testing.T) {
 		Spec:                  spec,
 		ProtocolTag:           "ASPTLS-v2",
 		Protocol:              "asptls",
+		CertificateIdentity:   CertificateIdentityUserID,
 		Identity:              user,
 		HandshakeTotalTimeout: time.Second,
 	}
@@ -292,6 +365,7 @@ func TestNewClientValidation(t *testing.T) {
 		{"invalid spec", func(o *ClientOptions) { o.Spec = hashspec.Spec{} }},
 		{"empty tag", func(o *ClientOptions) { o.ProtocolTag = "" }},
 		{"empty protocol", func(o *ClientOptions) { o.Protocol = "" }},
+		{"invalid certificate identity", func(o *ClientOptions) { o.CertificateIdentity = CertificateIdentity("bad") }},
 		{"zero timeout", func(o *ClientOptions) { o.HandshakeTotalTimeout = 0 }},
 		{"invalid credentials", func(o *ClientOptions) { o.Identity.Secret = nil }},
 	}
@@ -303,6 +377,27 @@ func TestNewClientValidation(t *testing.T) {
 				t.Fatal("expected constructor error")
 			}
 		})
+	}
+}
+
+// TestNewClientUserNameIdentity 检查客户端按 USER_NAME 派生证书可构造成功。
+func TestNewClientUserNameIdentity(t *testing.T) {
+	spec := testSpec(t)
+	user := testIdentity(t, spec)
+	client, err := NewClient(ClientOptions{
+		BaseDialer:            fakeDialer{conn: &fakeConn{}},
+		Spec:                  spec,
+		ProtocolTag:           "HASPTLS-v3",
+		Protocol:              "hasptls",
+		CertificateIdentity:   CertificateIdentityUserName,
+		Identity:              user,
+		HandshakeTotalTimeout: time.Second,
+	})
+	if err != nil {
+		t.Fatalf("NewClient returned error: %v", err)
+	}
+	if client == nil {
+		t.Fatal("expected client")
 	}
 }
 
@@ -331,6 +426,7 @@ func TestClientDialContextSuccess(t *testing.T) {
 		Spec:                  spec,
 		ProtocolTag:           "ASPTLS-v2",
 		Protocol:              "asptls",
+		CertificateIdentity:   CertificateIdentityUserID,
 		Identity:              user,
 		HandshakeTotalTimeout: 2 * time.Second,
 	})
@@ -364,6 +460,7 @@ func TestClientDialContextErrors(t *testing.T) {
 			Spec:                  spec,
 			ProtocolTag:           "ASPTLS-v2",
 			Protocol:              "asptls",
+			CertificateIdentity:   CertificateIdentityUserID,
 			Identity:              user,
 			HandshakeTotalTimeout: time.Second,
 		})

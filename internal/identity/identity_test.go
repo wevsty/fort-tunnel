@@ -1,6 +1,8 @@
 package identity
 
 import (
+	"context"
+	"errors"
 	"testing"
 
 	"fort-tunnel/internal/auth"
@@ -41,10 +43,25 @@ func TestRegistryLookup(t *testing.T) {
 		if got.Name != user.Name || string(got.Secret) != string(identity.Secret) {
 			t.Fatalf("lookup mismatch for %q", user.Name)
 		}
+		gotByName, ok, err := registry.LookupByName(context.Background(), user.Name)
+		if err != nil || !ok {
+			t.Fatalf("LookupByName(%q) = ok %v, err %v", user.Name, ok, err)
+		}
+		if gotByName.Name != user.Name || string(gotByName.Secret) != string(identity.Secret) {
+			t.Fatalf("name lookup mismatch for %q", user.Name)
+		}
 	}
 
 	if _, ok := registry.Lookup(0); ok {
 		t.Fatal("unexpected user for id 0")
+	}
+	if _, ok, err := registry.LookupByName(context.Background(), "nobody"); err != nil || ok {
+		t.Fatalf("unexpected lookup result for unknown name: ok=%v err=%v", ok, err)
+	}
+	canceled, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, ok, err := registry.LookupByName(canceled, "alice"); !errors.Is(err, context.Canceled) || ok {
+		t.Fatalf("canceled lookup = ok %v, err %v", ok, err)
 	}
 }
 
@@ -106,6 +123,9 @@ func TestNilRegistryLookup(t *testing.T) {
 	var registry *Registry
 	if _, ok := registry.Lookup(1); ok {
 		t.Fatal("nil registry should not find users")
+	}
+	if _, ok, err := registry.LookupByName(context.Background(), "alice"); err != nil || ok {
+		t.Fatalf("nil registry lookup = ok %v, err %v", ok, err)
 	}
 }
 

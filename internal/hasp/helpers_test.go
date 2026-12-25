@@ -1,6 +1,7 @@
 package hasp
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -167,8 +168,8 @@ func fillSalt(seed byte) (salt [SaltSize]byte) {
 }
 
 // validHello 构造指定用户的合法 HANDSHAKE_HELLO。
-func validHello(spec hashspec.Spec, user identity.Identity, salt [SaltSize]byte) [HelloSize]byte {
-	return assembleHello(salt, user.UserID, computeHelloHMAC(spec, user.Secret, salt, user.UserID))
+func validHello(spec hashspec.Spec, user identity.Identity, salt [SaltSize]byte) []byte {
+	return assembleHello(salt, user.Name, computeHelloHMAC(spec, user.Secret, salt, user.Name))
 }
 
 // validChallenge 构造合法 HANDSHAKE_CHALLENGE。
@@ -180,7 +181,7 @@ func validChallenge(
 ) [ChallengeSize]byte {
 	return assembleChallenge(
 		serverSalt,
-		computeChallengeHMAC(spec, user.Secret, clientSalt, serverSalt, user.UserID),
+		computeChallengeHMAC(spec, user.Secret, clientSalt, serverSalt, user.Name),
 	)
 }
 
@@ -192,22 +193,55 @@ func validResponse(
 	serverSalt [SaltSize]byte,
 ) [ResponseSize]byte {
 	return assembleResponse(
-		computeResponseHMAC(spec, user.Secret, clientSalt, serverSalt, user.UserID),
+		computeResponseHMAC(spec, user.Secret, clientSalt, serverSalt, user.Name),
 	)
+}
+
+// failingDirectory 始终返回指定错误的用户目录。
+type failingDirectory struct {
+	err error
+}
+
+// LookupByName 返回预设错误。
+func (d failingDirectory) LookupByName(context.Context, string) (identity.Identity, bool, error) {
+	return identity.Identity{}, false, d.err
+}
+
+// staticDirectory 忽略 context 状态并返回固定用户，用于测试取消后的 I/O 路径。
+type staticDirectory struct {
+	user identity.Identity
+}
+
+// LookupByName 返回固定用户。
+func (d staticDirectory) LookupByName(context.Context, string) (identity.Identity, bool, error) {
+	return d.user, true, nil
+}
+
+// deadlineDirectory 记录查询 context 的期限并返回固定用户。
+type deadlineDirectory struct {
+	user        identity.Identity
+	deadline    time.Time
+	hasDeadline bool
+}
+
+// LookupByName 记录 context 期限并返回固定用户。
+func (d *deadlineDirectory) LookupByName(ctx context.Context, _ string) (identity.Identity, bool, error) {
+	d.deadline, d.hasDeadline = ctx.Deadline()
+	return d.user, true, nil
 }
 
 // newTestAuthenticator 创建测试用服务端认证器。
 func newTestAuthenticator(
 	t *testing.T,
 	spec hashspec.Spec,
-	registry *identity.Registry,
+	directory UserDirectory,
 	logger *slog.Logger,
 	random io.Reader,
 ) *Authenticator {
 	t.Helper()
 	authenticator, err := NewAuthenticator(AuthenticatorOptions{
 		Hash:                  spec,
-		Registry:              registry,
+		Directory:             directory,
 		Protocol:              "hasp",
 		HandshakeTotalTimeout: time.Minute,
 		StepTimeout:           time.Minute,
